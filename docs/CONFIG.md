@@ -22,8 +22,9 @@ Role-level tunables are in each role's `defaults/main.yml`.
 | `homelab_pool_fast` / `homelab_pool_bulk` | `fast` / `bulk` | ZFS pool names |
 | `homelab_fast_partlabel` | `homelab-fast` | GPT label of the NVMe partition backing `fast` |
 | `homelab_fast_min_free_gib` | `100` | Free space required after the last partition on the boot disk |
-| `homelab_bulk_disks` | `auto` | `auto` = non-boot, non-removable rotational disks; or a list of `/dev/disk/by-id` paths |
-| `homelab_bulk_disk_count` | `4` | Disks the run must find |
+| `homelab_bulk_disks` | `auto` | `auto` = rotational, non-removable, non-USB disks other than the boot disk, at least `homelab_bulk_min_size_gib` in size; or an explicit list of `/dev/disk/by-id` paths (skips auto-selection) |
+| `homelab_bulk_disk_count` | `4` | Disks the run must find; any other count stops the run |
+| `homelab_bulk_min_size_gib` | `1000` | Auto-selection ignores smaller disks |
 | `homelab_bulk_layout` | `mirror` | `mirror` (pairs), `raidz1`, `raidz2` |
 | `homelab_arc_max_gib` | `8` | ZFS cache cap |
 | `homelab_allow_wipe` | from `HOMELAB_ALLOW_WIPE=yes` | Consent to erase disks that already hold data |

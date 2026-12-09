@@ -118,9 +118,11 @@ Hard failures, with a message that says exactly how to fix it:
 - RAM at least the configured minimum; no swap or swap will be turned off.
 - Ports needed by k3s are free; no foreign service on 0.0.0.0 beyond SSH.
 - NVMe: free unpartitioned space of at least the configured size.
-- HDDs: `bulk_disks: auto` selects the non-boot rotational disks. The run
-  requires exactly the configured count (4), and prints model, serial and size.
-  Disks are always referenced by `/dev/disk/by-id`.
+- HDDs: `bulk_disks: auto` selects rotational, non-removable disks other than the
+  boot disk, excluding USB-attached disks and anything under the minimum size
+  (`homelab_bulk_min_size_gib`). The run requires exactly the configured count (4).
+  Disks are always referenced by `/dev/disk/by-id`. Set `homelab_bulk_disks` to an
+  explicit list to bypass auto-selection.
 - SMART overall health passes for every disk.
 - Disks that carry existing data or signatures stop the run unless
   `HOMELAB_ALLOW_WIPE=yes` is set. This is the single irreversible decision, so
