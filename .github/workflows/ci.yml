@@ -173,7 +173,7 @@ jobs:
         run: |
           for i in $(seq 1 24); do
             ip=$(kubectl -n e2e-app get svc app-private -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-            case "$ip" in 10.200.0.*) echo "private address $ip"; exit 0 ;; esac; sleep 5
+            case "$ip" in 10.200.0.0) echo "got the network address .0"; exit 1 ;; 10.200.0.*) echo "private address $ip"; exit 0 ;; esac; sleep 5
           done
           echo "private address: '$ip'"; exit 1
       - name: Network policy blocks other namespaces
