@@ -27,11 +27,14 @@ table inet homelab {
 		iifname "lo" accept
 		# Pods reaching the API server and node services.
 		iifname { {% for i in network_pod_ifaces %}"{{ i }}"{{ ", " if not loop.last else "" }}{% endfor %} } accept
-{% if homelab_tailnet_enabled | bool %}
+{% if homelab_exposure == 'tailscale' %}
 		# Tailnet traffic; Tailscale ACLs govern who may connect.
 		iifname "{{ network_tailscale_iface }}" accept
 		# Direct (non-relayed) WireGuard connections from tailnet peers.
 		udp dport {{ network_tailscale_port }} accept
+{% elif homelab_exposure == 'wireguard' %}
+		# Sites dial in to the WireGuard endpoint; keys are the access control.
+		udp dport {{ homelab_wg_port }} accept
 {% endif %}
 
 		ip protocol icmp accept
@@ -44,4 +47,13 @@ table inet homelab {
 		udp dport 68 accept
 		udp dport 546 accept
 	}
+{% if homelab_exposure == 'wireguard' %}
+
+	# Services on the private pool are for WireGuard peers only: Kubernetes forwards
+	# load-balancer traffic from any interface, so drop it unless it came in on WireGuard.
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct original ip daddr {{ homelab_private_pool }} iifname != "{{ homelab_wg_interface }}" drop
+	}
+{% endif %}
 }

@@ -37,13 +37,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Render and validate Flux manifests
-        run: >-
-          kubectl kustomize clusters/home |
-          docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0
-          -strict -summary -ignore-missing-schemas
-          -schema-location default
-          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+      - name: Render every cluster and platform directory, substitute sample values, validate
+        env:
+          HOMELAB_POOL_FAST: fast
+          HOMELAB_POOL_BULK: bulk
+          HOMELAB_LAN_POOL: 192.0.2.240-192.0.2.249
+          HOMELAB_LAN_GATEWAY_IP: 192.0.2.240
+          HOMELAB_PRIVATE_POOL: 198.51.100.224/28
+        run: |
+          set -euo pipefail
+          for d in clusters/* $(find platform -name kustomization.yaml -not -path '*/components/*' -exec dirname {} \;); do
+            echo "== $d"
+            kubectl kustomize "$d" | envsubst > /tmp/rendered.yaml
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
+              -strict -summary -ignore-missing-schemas \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              < /tmp/rendered.yaml
+          done
+      - name: Exposure components patch only labelled Services and keep annotations
+        run: |
+          set -euo pipefail
+          for mode in tailscale wireguard none; do
+            mkdir -p "/tmp/expose-$mode"
+            printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [%s/tests/exposure]\ncomponents: [%s/platform/components/expose-private/%s]\n' \
+              "$PWD" "$PWD" "$mode" > "/tmp/expose-$mode/kustomization.yaml"
+            kubectl kustomize "/tmp/expose-$mode" > "/tmp/expose-$mode.yaml"
+            sel='select(.metadata.name == "ingest")'
+            test "$(yq "$sel | .metadata.annotations[\"example.org/keep-me\"]" "/tmp/expose-$mode.yaml")" = "yes"
+            test "$(yq 'select(.metadata.name == "internal") | .spec.type // "unset"' "/tmp/expose-$mode.yaml")" = "unset"
+            case "$mode" in
+              tailscale) test "$(yq "$sel | .spec.loadBalancerClass" "/tmp/expose-$mode.yaml")" = "tailscale" ;;
+              wireguard) test "$(yq "$sel | .metadata.annotations[\"metallb.io/address-pool\"]" "/tmp/expose-$mode.yaml")" = "private" ;;
+              none) test "$(yq "$sel | .spec.type" "/tmp/expose-$mode.yaml")" = "ClusterIP" ;;
+            esac
+            echo "$mode ok"
+          done
 
   secrets:
     runs-on: ubuntu-latest

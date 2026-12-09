@@ -1,9 +1,13 @@
 ---
-# Fast tier. The pool name comes from the homelab-vars ConfigMap (Flux postBuild).
+# Fast tier and the cluster default: claims that name no class land here (NVMe).
+# Bulk data (media, archives) must ask for "bulk" explicitly; per-namespace quotas
+# (platform/components/tenant-quota) stop one app from filling the NVMe.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: fast
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
 provisioner: zfs.csi.openebs.io
 allowVolumeExpansion: true
 volumeBindingMode: WaitForFirstConsumer

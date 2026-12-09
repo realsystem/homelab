@@ -1,0 +1,15 @@
+---
+# Keeps every Service labelled homelab.io/expose=private inside the cluster.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      kind: Service
+      labelSelector: homelab.io/expose=private
+    patch: |-
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: any  # ignored; the target selects
+      spec:
+        type: ClusterIP

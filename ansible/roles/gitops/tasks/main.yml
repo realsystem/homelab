@@ -29,18 +29,7 @@
       or add a deploy key for a private repository.
 
 # ------------------------------------------------------------ age key (SOPS)
-- name: Generate the age key for SOPS, once
-  ansible.builtin.command:
-    cmd: "age-keygen -o {{ gitops_age_key_path }}"
-    creates: "{{ gitops_age_key_path }}"
-
-- name: Keep the age key root-only
-  ansible.builtin.file:
-    path: "{{ gitops_age_key_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-
+# Brought by the owner and installed by the base role; never generated here.
 - name: Read the age public key
   ansible.builtin.command: "age-keygen -y {{ gitops_age_key_path }}"
   register: gitops_age_public
@@ -117,9 +106,16 @@
       metadata:
         name: homelab-vars
         namespace: "{{ gitops_namespace }}"
+      # Flux substitutes these into manifests, including the paths of the platform
+      # Kustomizations, which is how exposure and LAN modes are selected.
       data:
         HOMELAB_POOL_FAST: "{{ homelab_pool_fast }}"
         HOMELAB_POOL_BULK: "{{ homelab_pool_bulk }}"
+        HOMELAB_EXPOSURE: "{{ homelab_exposure }}"
+        HOMELAB_LAN: "{{ 'enabled' if homelab_lan_enabled | bool else 'disabled' }}"
+        HOMELAB_LAN_POOL: "{{ homelab_lan_pool }}"
+        HOMELAB_LAN_GATEWAY_IP: "{{ homelab_lan_gateway_ip }}"
+        HOMELAB_PRIVATE_POOL: "{{ homelab_private_pool }}"
 
 # ------------------------------------------------------------ Tailscale operator credentials
 - name: Create the tailscale namespace
@@ -131,7 +127,7 @@
       kind: Namespace
       metadata:
         name: tailscale
-  when: homelab_tailscale_operator_enabled | bool
+  when: homelab_exposure == 'tailscale'
 
 - name: Create the Tailscale operator OAuth secret
   kubernetes.core.k8s:
@@ -147,7 +143,7 @@
       stringData:
         client_id: "{{ homelab_ts_oauth_client_id if homelab_ts_oauth_client_id | length > 0 else lookup('ansible.builtin.file', homelab_state_dir ~ '/secrets/ts_oauth_client_id') }}"
         client_secret: "{{ homelab_ts_oauth_client_secret if homelab_ts_oauth_client_secret | length > 0 else lookup('ansible.builtin.file', homelab_state_dir ~ '/secrets/ts_oauth_client_secret') }}"
-  when: homelab_tailscale_operator_enabled | bool
+  when: homelab_exposure == 'tailscale'
   no_log: true
 
 # ------------------------------------------------------------ hand over to Flux

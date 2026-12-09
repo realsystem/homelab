@@ -1,5 +1,6 @@
 ---
-# Bulk tier. In Phase 2 this class can be re-pointed at NFS without touching workloads.
+# Bulk tier. Volumes are bound to this node's pool; moving them (Phase 2, NAS) means
+# backup and restore onto new volumes, not editing this class. See docs/RUNBOOKS.md.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:

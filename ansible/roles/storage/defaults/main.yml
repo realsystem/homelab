@@ -14,7 +14,10 @@ storage_datasets:
   - { name: "{{ homelab_pool_bulk }}/k8s", props: { mountpoint: none } }
   - { name: "{{ homelab_pool_bulk }}/backups", props: {} }
   - { name: "{{ homelab_pool_bulk }}/backups/etcd", props: {} }
+  - { name: "{{ homelab_pool_bulk }}/backups/host", props: {} }
   - { name: "{{ homelab_pool_bulk }}/archive", props: {} }
+  # Replicas of the fast pool's volumes (received unmounted).
+  - { name: "{{ homelab_pool_bulk }}/replica", props: { mountpoint: none, canmount: "off" } }
 storage_arc_max_bytes: "{{ (homelab_arc_max_gib | int) * 1073741824 }}"
 storage_snapshot_policy:
   hourly: 36

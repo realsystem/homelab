@@ -17,5 +17,7 @@
       tags: [cluster]
     - role: gitops
       tags: [gitops]
+    - role: protect
+      tags: [protect]
     - role: verify
       tags: [verify]

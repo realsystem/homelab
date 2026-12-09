@@ -71,11 +71,12 @@ a role with its own tag, so `--tags storage` re-runs only that stage.
 | 0 | **preflight** (read-only) | Hard asserts listed in section 6. Prints the plan, then continues without prompting if all pass |
 | 1 | base | apt packages, unattended-upgrades with reboot window, swap off, sysctl, time sync, journald limits, SSH hardening |
 | 2 | storage | partition the free NVMe space, create pool `fast`, create pool `bulk` (two mirrors), datasets, ARC cap, scrub and SMART timers, sanoid policies |
-| 3 | network | nftables default-deny, Tailscale on the host |
+| 3 | network | nftables default-deny; per `homelab_exposure`: Tailscale on the host, or a WireGuard interface (netplan), or nothing |
 | 4 | k3s | k3s via the k3s-io collection with our config (embedded etcd, no servicelb, no Traefik, pinned bind addresses, secrets encryption), wait for node Ready |
-| 5 | gitops | install Flux, create the age key secret, apply the `GitRepository` and `Kustomization` for `clusters/home` |
-| 6 | converge | Ansible waits until Flux reports every Kustomization Ready: cert-manager, OpenEBS ZFS, Tailscale operator, then the enabled modules |
-| 7 | verify | assertions in section 7, then print a summary: what is up, where the secrets are, the manual follow-ups |
+| 5 | gitops | install Flux, load your age key into it, publish `homelab-vars`, apply the `GitRepository` and `Kustomization` for `clusters/home` |
+| 6 | converge | Ansible waits until Flux reports every layer Ready: storage, storage-classes, metallb, gateway, lan, exposure, then the enabled modules |
+| 7 | protect | replication `fast` -> `bulk`, daily host-config backup, heartbeat to another device, ZFS events to ntfy (systemd units) |
+| 8 | verify | assertions in section 7, then print a summary: what is up, keys, the manual follow-ups |
 
 Stage 6 is where Flux does the work; Ansible only waits and asserts.
 
@@ -84,36 +85,38 @@ downloads. This is an estimate, not measured.
 
 ## 5. Inputs and secrets (what you provide)
 
-Goal: no prerequisites on another machine. Three kinds of input:
+Goal: one prerequisite from another machine (your age key), nothing else. Four kinds of input:
 
 | Kind | Examples | How it gets in |
 |---|---|---|
-| Non-secret config | module list, retention, interface names, STALE_AFTER | `ansible/inventory/host_vars/home/vars.yml` (committed, instance layer) |
-| External credentials a human must create | Tailscale auth key, Tailscale operator OAuth client | environment variables on first run (`sudo VAR=value ./deploy`): `TS_AUTHKEY`, `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`. Stored root-only under `/etc/homelab/` (0600) |
-| Generated secrets | ingest tokens, Grafana admin password, Mosquitto passwords, age key | generated on first run, created only if absent so re-runs never rotate them |
+| Generic defaults | retention, pool names, timers | `ansible/inventory/group_vars/all/homelab.yml` (Git) |
+| Instance values | exposure mode, LAN range and gateway IP, WireGuard peers, watchdog URLs | `/etc/homelab/instance.yml` on the host, outside Git (ADR 0011; template `docs/instance.example.yml`) |
+| Age key | generated on your other machine | `sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy` on the first run (ADR 0008) |
+| Tailscale credentials (tailscale mode only) | auth key, operator OAuth client | environment variables on first run: `TS_AUTHKEY`, `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`. Stored root-only under `/etc/homelab/secrets/` |
 
-How the generated secrets are handled:
-- Ansible creates them directly as Kubernetes Secrets, using a lookup so an
-  existing value is kept.
-- The age keypair is generated on the host. Flux gets the private key; the
-  **public** key is printed so later secrets can be committed encrypted
-  (SOPS) from any machine.
-- An age-encrypted export of the generated secrets goes to the `bulk` pool so
-  restores work.
+Generated on the host, once, never rotated by re-runs: the WireGuard private key
+(wireguard mode) and, with the telemetry module, ingest tokens and the Grafana
+admin password.
 
-Required manual follow-up (printed in the summary): copy the age private key
-and the exported secrets **off the box**. They are the one thing that backups on
-the same machine cannot protect.
+The age key is never generated on the server, so a copy exists off the box from
+the start. Preflight validates it and refuses to replace an installed key with a
+different one. `/etc/homelab` (key, instance values, WireGuard key) is copied daily
+to the bulk pool.
 
-Preflight refuses to start if a required credential is missing (for example
-tailnet exposure is enabled but `TS_AUTHKEY` is unset), so nothing is half done.
+Preflight refuses to start if a required input is missing (no age key; tailscale
+mode without Tailscale credentials; LAN enabled without a pool and gateway
+address), so nothing is half done.
 
 ## 6. Safety checks (stage 0, read-only)
 
 Hard failures, with a message that says exactly how to fix it:
 
 - OS is Ubuntu 26.04, architecture is amd64, run as root or with sudo.
-- Network reachability to apt mirrors, GitHub, container registries, Tailscale.
+- Network reachability to apt mirrors, GitHub, container registries (and the
+  Tailscale apt repo in tailscale mode).
+- Age key present or supplied, valid, and not replacing a different key.
+- Exposure mode known; WireGuard peers complete; LAN pool and gateway address set
+  when the LAN gateway is enabled.
 - Time is synchronised.
 - RAM at least the configured minimum; no swap or swap will be turned off.
 - Ports needed by k3s are free; no foreign service on 0.0.0.0 beyond SSH.
@@ -217,15 +220,16 @@ utility is added only with an ADR saying why.
 
 | Item | State |
 |---|---|
-| `deploy` shim, `ansible.cfg`, pinned collections | written; shellcheck clean |
-| Roles: preflight, base, storage, network, cluster, gitops, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
-| Disk planning and safety checks | exercised against simulated hardware: pass and each failure path (too little free space, wrong disk count, existing data without consent) |
-| Firewall template | renders; passes `nft -c` |
-| Flux platform (OpenEBS ZFS, storage classes, Tailscale operator) | written; structure checked; schema validation runs in CI only |
-| ZFS, partitioning, k3s, Flux, Tailscale tasks | **not run**: need the real machine |
-| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented yet |
+| `deploy` shim, `ansible.cfg`, pinned collections, instance file loading | written; shellcheck clean |
+| Roles: preflight, base, storage, network, cluster, gitops, protect, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
+| Disk planning and safety checks | exercised against simulated hardware: pass and each failure path |
+| Age key checks (missing, invalid, would replace a different key) | exercised with test key files |
+| Firewall template (all three exposure modes) | renders; passes `nft -c` |
+| WireGuard netplan template | renders to valid YAML; not applied anywhere |
+| Flux layers, MetalLB, Envoy Gateway, exposure components, quotas | written; YAML structure checked here; `kustomize build` and schema validation run in CI only |
+| ZFS, partitioning, k3s, Flux, Tailscale, WireGuard, MetalLB, Gateway, syncoid | **not run**: need the real machine |
+| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented yet (runbooks written) |
 | Telemetry module and its acceptance tests | not implemented yet |
-| Generated secrets other than the age key (ingest tokens, Grafana admin) | deferred to the telemetry module |
 
 ## 13. Open items
 

@@ -48,7 +48,7 @@
     method: HEAD
     timeout: 20
     status_code: 200
-  when: homelab_tailnet_enabled | bool
+  when: homelab_exposure == 'tailscale'
   changed_when: false
 
 - name: Check whether k3s is already installed
@@ -72,18 +72,85 @@
   loop: [ts_authkey, ts_oauth_client_id, ts_oauth_client_secret]
   register: preflight_stored_secrets
 
-- name: Assert required credentials are available
+- name: Assert the exposure mode is known
+  ansible.builtin.assert:
+    that: homelab_exposure in ['tailscale', 'wireguard', 'none']
+    fail_msg: "homelab_exposure must be tailscale, wireguard or none (got {{ homelab_exposure }})."
+
+- name: Assert Tailscale credentials are available
   ansible.builtin.assert:
     that:
-      - not (homelab_tailnet_enabled | bool) or (homelab_ts_authkey | length > 0) or preflight_stored_secrets.results[0].stat.exists
+      - (homelab_ts_authkey | length > 0) or preflight_stored_secrets.results[0].stat.exists
       - >-
-        not (homelab_tailscale_operator_enabled | bool)
-        or ((homelab_ts_oauth_client_id | length > 0) and (homelab_ts_oauth_client_secret | length > 0))
+        ((homelab_ts_oauth_client_id | length > 0) and (homelab_ts_oauth_client_secret | length > 0))
         or (preflight_stored_secrets.results[1].stat.exists and preflight_stored_secrets.results[2].stat.exists)
     fail_msg: >-
-      Missing Tailscale credentials. Run:
+      homelab_exposure is tailscale but Tailscale credentials are missing. Run:
       sudo TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
-      (or set homelab_tailnet_enabled / homelab_tailscale_operator_enabled to false).
+  when: homelab_exposure == 'tailscale'
+
+- name: Assert WireGuard settings
+  ansible.builtin.assert:
+    that:
+      - homelab_wg_address is match('^\d+\.\d+\.\d+\.\d+/\d+$')
+      - homelab_private_pool | length > 0
+      - homelab_wg_peers | selectattr('public_key', 'undefined') | list | length == 0
+      - homelab_wg_peers | selectattr('allowed_ips', 'undefined') | list | length == 0
+    fail_msg: >-
+      WireGuard mode needs homelab_wg_address (CIDR), homelab_private_pool, and every entry in
+      homelab_wg_peers must have public_key and allowed_ips.
+  when: homelab_exposure == 'wireguard'
+
+- name: Assert LAN gateway settings
+  ansible.builtin.assert:
+    that:
+      - homelab_lan_pool | length > 0
+      - homelab_lan_gateway_ip is match('^\d+\.\d+\.\d+\.\d+$')
+    fail_msg: >-
+      homelab_lan_enabled is true: set homelab_lan_pool (a free LAN range outside DHCP) and
+      homelab_lan_gateway_ip (one address from it) in /etc/homelab/instance.yml.
+  when: homelab_lan_enabled | bool
+
+# ------------------------------------------------------------- age key (bring your own)
+- name: Look for an installed age key
+  ansible.builtin.stat:
+    path: "{{ homelab_state_dir }}/age.key"
+  register: preflight_age_installed
+
+- name: Assert an age key is installed or supplied
+  ansible.builtin.assert:
+    that: preflight_age_installed.stat.exists or (homelab_age_key_source | length > 0)
+    fail_msg: >-
+      No age key. Generate one on ANOTHER machine (age-keygen -o age.key), keep it there,
+      copy it here and run: sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy
+
+- name: Read the supplied age key
+  ansible.builtin.slurp:
+    src: "{{ homelab_age_key_source }}"
+  register: preflight_age_supplied
+  when: homelab_age_key_source | length > 0
+  no_log: true
+
+- name: Read the installed age key
+  ansible.builtin.slurp:
+    src: "{{ homelab_state_dir }}/age.key"
+  register: preflight_age_current
+  when: preflight_age_installed.stat.exists
+  no_log: true
+
+- name: Assert the supplied age key is valid and does not replace a different one
+  ansible.builtin.assert:
+    that:
+      - preflight_age_supplied.content | b64decode is search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+$')
+      - >-
+        not preflight_age_installed.stat.exists
+        or (preflight_age_current.content | b64decode | regex_search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+$'))
+           == (preflight_age_supplied.content | b64decode | regex_search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+$'))
+    fail_msg: >-
+      {{ homelab_age_key_source }} is not an age secret key file, or differs from the key already
+      installed in {{ homelab_state_dir }}/age.key. Replacing the key would make existing SOPS
+      secrets unreadable; remove the installed key by hand only if you mean it.
+  when: homelab_age_key_source | length > 0
 
 - name: Check the storage plan
   ansible.builtin.include_tasks: disks.yml
@@ -91,6 +158,7 @@
 - name: Preflight passed
   ansible.builtin.debug:
     msg:
+      - "Exposure: {{ homelab_exposure }}; LAN gateway: {{ homelab_lan_gateway_ip if homelab_lan_enabled | bool else 'off' }}"
       - "Boot disk: /dev/{{ preflight_boot_disk }}"
       - "Pools already present: {{ preflight_pool_names | join(', ') | default('none', true) }}"
       - "Bulk disks: {{ preflight_bulk_ids | default([]) }}"

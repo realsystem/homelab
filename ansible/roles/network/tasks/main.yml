@@ -15,9 +15,10 @@
     enabled: true
     state: started
 
-- name: Flush handlers so the firewall is active before the cluster starts
+- name: Flush handlers so the firewall is active before anything is exposed
   ansible.builtin.meta: flush_handlers
 
+# ------------------------------------------------------------------ tailscale
 - name: Join the tailnet on the host
   ansible.builtin.include_role:
     name: artis3n.tailscale.machine
@@ -28,4 +29,42 @@
     tailscale_args: "{{ network_tailscale_args }}"
     tailscale_tags: "{{ homelab_tailscale_tags }}"
     state: present
-  when: homelab_tailnet_enabled | bool
+  when: homelab_exposure == 'tailscale'
+
+# ------------------------------------------------------------------ wireguard
+- name: Set up the WireGuard endpoint
+  when: homelab_exposure == 'wireguard'
+  block:
+    - name: Generate the WireGuard private key, once
+      ansible.builtin.shell:
+        cmd: "umask 077 && wg genkey > {{ network_wg_key_path }}"
+        creates: "{{ network_wg_key_path }}"
+
+    - name: Read the WireGuard private key
+      ansible.builtin.slurp:
+        src: "{{ network_wg_key_path }}"
+      register: network_wg_key
+      no_log: true
+
+    - name: Derive the WireGuard public key
+      ansible.builtin.command:
+        cmd: wg pubkey
+        stdin: "{{ network_wg_key.content | b64decode | trim }}"
+      register: network_wg_public
+      changed_when: false
+      no_log: true
+
+    - name: Write the WireGuard interface (netplan)
+      ansible.builtin.template:
+        src: wireguard.netplan.yaml.j2
+        dest: "/etc/netplan/60-homelab-{{ homelab_wg_interface }}.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      vars:
+        network_wg_private_key: "{{ network_wg_key.content | b64decode | trim }}"
+      notify: Apply netplan
+      no_log: true
+
+    - name: Bring the WireGuard interface up now
+      ansible.builtin.meta: flush_handlers

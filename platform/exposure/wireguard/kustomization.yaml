@@ -1,0 +1,7 @@
+---
+# WireGuard mode: an address pool on the WireGuard network. It is NOT announced on
+# the LAN; peers reach it through the tunnel and the host firewall drops it elsewhere.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - pool.yaml

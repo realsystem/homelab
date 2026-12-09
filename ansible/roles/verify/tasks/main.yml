@@ -47,6 +47,64 @@
       - "'bulk' in (verify_sc.resources | map(attribute='metadata.name') | list)"
     fail_msg: "Storage classes found: {{ verify_sc.resources | map(attribute='metadata.name') | list }}"
 
+- name: Find the default storage classes
+  ansible.builtin.set_fact:
+    verify_default_classes: >-
+      {%- set ns = namespace(names=[]) -%}
+      {%- for sc in verify_sc.resources -%}
+        {%- if (sc.metadata.annotations | default({})).get('storageclass.kubernetes.io/is-default-class') == 'true' -%}
+          {%- set ns.names = ns.names + [sc.metadata.name] -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.names }}
+
+- name: Assert fast is the only default storage class
+  ansible.builtin.assert:
+    that: verify_default_classes == ['fast']
+    fail_msg: "Default storage classes: {{ verify_default_classes }} (expected only fast)."
+
+- name: Check the LAN gateway got its address
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: gateway.networking.k8s.io/v1
+    kind: Gateway
+    namespace: envoy-gateway-system
+    name: lan
+  register: verify_gateway
+  until: >-
+    verify_gateway.resources | length > 0
+    and (verify_gateway.resources[0].status.addresses | default([]) | map(attribute='value') | list)
+        is contains(homelab_lan_gateway_ip)
+  retries: 30
+  delay: 10
+  when: homelab_lan_enabled | bool
+
+- name: Check the WireGuard interface is up
+  ansible.builtin.command: "wg show {{ homelab_wg_interface }} listen-port"
+  register: verify_wg
+  changed_when: false
+  failed_when: verify_wg.stdout | trim != homelab_wg_port | string
+  when: homelab_exposure == 'wireguard'
+
+# Check mode: reads unit status, changes nothing. (service_facts does not list timers.)
+- name: Read the replication and backup timer status
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+  check_mode: true
+  register: verify_timers
+  loop: [homelab-replicate.timer, homelab-host-backup.timer]
+
+- name: Assert the replication and backup timers are enabled and active
+  ansible.builtin.assert:
+    that:
+      - not item.changed
+      - item.status.ActiveState == 'active'
+    fail_msg: "{{ item.item }} is not enabled and active. Run: systemctl status {{ item.item }}"
+  loop: "{{ verify_timers.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Check Flux Kustomizations
   kubernetes.core.k8s_info:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -172,6 +230,8 @@
     msg:
       - "Pools: {{ verify_pools.stdout_lines }}"
       - "Kubeconfig: {{ homelab_kubeconfig }} (copied to ~{{ homelab_admin_user }}/.kube/config)"
-      - "SOPS age PUBLIC key (use it to encrypt secrets in Git): {{ gitops_age_public.stdout | default('see ' ~ homelab_state_dir ~ '/age.key') }}"
-      - "REQUIRED: copy {{ homelab_state_dir }}/age.key off this machine now. Backups on this box cannot protect it."
+      - "SOPS age public key (encrypt secrets for Git with it): {{ gitops_age_public.stdout | default('see ' ~ homelab_state_dir ~ '/age.key') }}"
+      - "Exposure: {{ homelab_exposure }}{{ (', WireGuard public key (give it to your sites): ' ~ network_wg_public.stdout) if network_wg_public.stdout is defined else '' }}"
+      - "LAN gateway: {{ ('http://' ~ homelab_lan_gateway_ip) if homelab_lan_enabled | bool else 'off' }}"
+      - "Watchdog: {{ 'on' if homelab_heartbeat_url | length > 0 else 'OFF (set homelab_heartbeat_url)' }}"
       - "Reboot pending: {{ verify_reboot.stat.exists }}"

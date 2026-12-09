@@ -1,27 +1,26 @@
-# 0008: First-run inputs via environment, generated secrets created once
+# 0008: First-run inputs; bring-your-own age key
 
-Status: proposed
-Relates to: 0004
+Status: accepted (revised in design review)
+Relates to: 0004, 0011
 
 ## Context
-The deploy must run unattended and require nothing prepared on another machine,
-while secrets still must never be committed in plaintext.
+The deploy must run unattended, and secrets must never be committed in plaintext.
+The first draft generated the age key on the server and asked the owner to copy
+it off afterwards. If the NVMe died before that, every SOPS secret in Git became
+unreadable.
 
 ## Decision
-- Credentials only a human can create (Tailscale auth key, operator OAuth
-  client) are passed as environment variables on the first run and stored
-  root-only under `/etc/homelab/`.
-- Everything else (ingest tokens, Grafana admin, Mosquitto passwords, the age
-  keypair) is generated on first run and created only if absent.
-- Preflight fails before any change if a required input is missing.
-- Later secrets are committed encrypted with SOPS using the printed age
-  public key.
-- The age private key and an encrypted secrets export must be copied off the
-  box by the owner. The summary says so.
-
-## Reasons
-No laptop-side preparation, no prompts mid-run, no rotation on re-run.
+- The **age key is generated on another machine** and brought in on the first run:
+  `sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy`. It is installed root-only
+  at `/etc/homelab/age.key`. The deploy never generates one.
+- Preflight validates the key and refuses to replace an installed key with a
+  different one.
+- Tailscale credentials (only in `tailscale` mode) come from environment
+  variables on the first run and are stored root-only under `/etc/homelab/secrets/`.
+- Host-generated secrets (WireGuard private key, later ingest tokens) are created
+  once and never rotated by re-runs.
+- `/etc/homelab` is copied daily to the bulk pool (`homelab-host-backup`).
 
 ## Consequences
-The first-run secrets exist only on the box and in its backups until the owner
-copies them off. Documented as a required follow-up.
+A copy of the age key exists off the box from day one. Losing both the other
+machine's copy and this box means re-creating all SOPS secrets.

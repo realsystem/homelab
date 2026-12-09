@@ -1,0 +1,19 @@
+# Managed by Ansible. WireGuard endpoint for sites; they dial in, the host never dials out.
+network:
+  version: 2
+  tunnels:
+    {{ homelab_wg_interface }}:
+      mode: wireguard
+      port: {{ homelab_wg_port }}
+      key: "{{ network_wg_private_key }}"
+      addresses: [{{ homelab_wg_address }}]
+{% if homelab_wg_peers | length > 0 %}
+      peers:
+{% for peer in homelab_wg_peers %}
+        # {{ peer.name | default('peer') }}
+        - keys:
+            public: "{{ peer.public_key }}"
+          allowed-ips: [{{ peer.allowed_ips | join(', ') }}]
+          keepalive: {{ peer.keepalive | default(25) }}
+{% endfor %}
+{% endif %}

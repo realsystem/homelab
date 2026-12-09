@@ -1,4 +1,4 @@
-# Managed by Ansible. Snapshot policy for the k8s datasets of both pools.
+# Managed by Ansible. Snapshot policy for both pools and pruning for the replica.
 [{{ homelab_pool_fast }}/k8s]
 	use_template = homelab
 	recursive = yes
@@ -11,6 +11,11 @@
 	use_template = homelab
 	recursive = yes
 
+# Snapshots arrive by replication; only prune them here.
+[{{ homelab_pool_bulk }}/replica]
+	use_template = replica
+	recursive = yes
+
 [template_homelab]
 	frequently = 0
 	hourly = {{ storage_snapshot_policy.hourly }}
@@ -18,4 +23,13 @@
 	monthly = {{ storage_snapshot_policy.monthly }}
 	yearly = 0
 	autosnap = yes
+	autoprune = yes
+
+[template_replica]
+	frequently = 0
+	hourly = {{ storage_snapshot_policy.hourly }}
+	daily = {{ storage_snapshot_policy.daily }}
+	monthly = {{ storage_snapshot_policy.monthly }}
+	yearly = 0
+	autosnap = no
 	autoprune = yes

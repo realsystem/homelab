@@ -1,6 +1,7 @@
 ---
-# Generic defaults. Every tunable is here; override in host_vars/<host>/vars.yml.
-# Reference with descriptions: docs/CONFIG.md
+# Generic defaults. Every tunable is here. Reference with descriptions: docs/CONFIG.md
+# Instance values (LAN ranges, peers, URLs) go in /etc/homelab/instance.yml on the
+# host, outside Git; ./deploy loads it automatically (see docs/instance.example.yml).
 
 # --- Platform ---------------------------------------------------------------
 homelab_expected_os_version: "26.04"
@@ -21,8 +22,35 @@ homelab_bulk_min_size_gib: 1000
 homelab_bulk_layout: mirror             # mirror (pairs) | raidz1 | raidz2
 homelab_arc_max_gib: 8
 homelab_allow_wipe: "{{ lookup('ansible.builtin.env', 'HOMELAB_ALLOW_WIPE') == 'yes' }}"
+homelab_replication_interval: hourly    # systemd OnCalendar for fast -> bulk replication
 
-# --- Network ----------------------------------------------------------------
+# --- Secrets ----------------------------------------------------------------
+# Bring your own age key (generated on another machine). First run only:
+#   sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy
+homelab_age_key_source: "{{ lookup('ansible.builtin.env', 'HOMELAB_AGE_KEY_FILE') }}"
+
+# --- Exposure of private services (e.g. telemetry ingest) --------------------
+# tailscale: tailnet via the Tailscale operator (uses Tailscale's coordination service)
+# wireguard: plain WireGuard on the host, no third party
+# none:      not reachable from outside the host
+homelab_exposure: none
+
+# tailscale mode
+homelab_tailscale_tags: []
+
+# wireguard mode
+homelab_wg_interface: wg0
+homelab_wg_address: 10.99.0.1/24        # host address on the WireGuard network
+homelab_wg_port: 51820                  # UDP; forward it on your router so sites can dial in
+homelab_wg_peers: []                    # [{name, public_key, allowed_ips: [10.99.0.11/32], keepalive: 25}]
+homelab_private_pool: 10.99.0.224/28    # service addresses handed out on the WireGuard network
+
+# --- LAN services (MetalLB layer 2 + Envoy Gateway) --------------------------
+homelab_lan_enabled: false
+homelab_lan_pool: ""                    # e.g. a free range in your LAN outside DHCP
+homelab_lan_gateway_ip: ""              # one address from homelab_lan_pool for the shared Gateway
+
+# --- Network (host) ---------------------------------------------------------
 homelab_ssh_port: 22
 # Sources allowed to reach SSH: RFC1918 plus the Tailscale CGNAT range.
 homelab_ssh_allow_v4:
@@ -33,9 +61,14 @@ homelab_ssh_allow_v4:
 homelab_ssh_allow_v6:
   - fc00::/7
   - fe80::/10
-homelab_tailnet_enabled: true
-homelab_tailscale_operator_enabled: true
-homelab_tailscale_tags: []
+
+# --- Watchdog ----------------------------------------------------------------
+# Off unless set. Point these at something on ANOTHER device you own (for example a
+# self-hosted Uptime Kuma push monitor or healthchecks instance, and an ntfy server).
+homelab_heartbeat_url: ""
+homelab_heartbeat_interval: 5min
+homelab_ntfy_url: ""                    # e.g. http://<other-device>:<port>
+homelab_ntfy_topic: ""
 
 # --- Credentials (read from the environment on the first run) ----------------
 homelab_ts_authkey: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"

@@ -1,0 +1,10 @@
+---
+# What the host-config backup copies to the bulk pool (missing paths are skipped).
+protect_host_paths:
+  - "{{ homelab_state_dir }}/"
+  - /etc/rancher/k3s/config.yaml
+  - /var/lib/rancher/k3s/server/token
+  - /etc/netplan/
+protect_host_backup_dir: "/{{ homelab_pool_bulk }}/backups/host"
+protect_host_backup_calendar: daily
+protect_replica_target: "{{ homelab_pool_bulk }}/replica/{{ homelab_pool_fast }}-k8s"

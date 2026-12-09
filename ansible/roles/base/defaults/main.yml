@@ -9,6 +9,9 @@ base_packages:
   - sanoid
   - age
   - git
+  - curl
+  - rsync
+  - wireguard-tools
   - unattended-upgrades
   - python3-kubernetes
   - python3-yaml

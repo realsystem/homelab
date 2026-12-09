@@ -32,6 +32,17 @@
   when: item.value | length > 0
   no_log: true
 
+- name: Install the age key you brought (never generated here, so a copy exists off this box)
+  ansible.builtin.copy:
+    src: "{{ homelab_age_key_source }}"
+    dest: "{{ homelab_state_dir }}/age.key"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  when: homelab_age_key_source | length > 0
+
 - name: Load the ZFS kernel module now and at boot
   community.general.modprobe:
     name: zfs

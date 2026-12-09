@@ -1,0 +1,7 @@
+---
+# Per-namespace guard rails for workloads sharing the box. Include this component in
+# an app's overlay and patch the numbers there if the defaults do not fit.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - quota.yaml

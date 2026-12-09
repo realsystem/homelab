@@ -4,8 +4,8 @@
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Run as root, passing credentials on the command line:" >&2
-  echo "  sudo TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... $0 ${1:-site}" >&2
+  echo "Run as root, passing first-run inputs on the command line, e.g.:" >&2
+  echo "  sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key $0 ${1:-site}" >&2
   exit 1
 fi
 
@@ -30,4 +30,10 @@ mkdir -p /var/log/homelab
 export ANSIBLE_CONFIG="$PWD/ansible.cfg"
 export ANSIBLE_LOG_PATH=/var/log/homelab/deploy.log
 ansible-galaxy collection install -r ansible/requirements.yml
+
+# Instance values live outside Git (docs/instance.example.yml).
+instance=/etc/homelab/instance.yml
+if [ -f "$instance" ]; then
+  exec ansible-playbook "ansible/playbooks/${verb}.yml" -e "@${instance}"
+fi
 exec ansible-playbook "ansible/playbooks/${verb}.yml"
