@@ -1,0 +1,22 @@
+---
+storage_fast_dev: "/dev/disk/by-partlabel/{{ homelab_fast_partlabel }}"
+storage_pool_properties:
+  autotrim: "on"
+  autoexpand: "on"
+storage_fs_properties:
+  compression: zstd
+  atime: "off"
+  xattr: sa
+  acltype: posixacl
+# Datasets created under each pool. mountpoint "none" for parents managed by CSI drivers.
+storage_datasets:
+  - { name: "{{ homelab_pool_fast }}/k8s", props: { mountpoint: none } }
+  - { name: "{{ homelab_pool_bulk }}/k8s", props: { mountpoint: none } }
+  - { name: "{{ homelab_pool_bulk }}/backups", props: {} }
+  - { name: "{{ homelab_pool_bulk }}/backups/etcd", props: {} }
+  - { name: "{{ homelab_pool_bulk }}/archive", props: {} }
+storage_arc_max_bytes: "{{ (homelab_arc_max_gib | int) * 1073741824 }}"
+storage_snapshot_policy:
+  hourly: 36
+  daily: 30
+  monthly: 3

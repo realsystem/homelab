@@ -1,0 +1,10 @@
+---
+# Upgrade k3s to the pinned k3s_version, then re-verify.
+- name: Upgrade k3s
+  ansible.builtin.import_playbook: k3s.orchestration.upgrade
+
+- name: Verify after upgrade
+  hosts: homelab
+  gather_facts: true
+  roles:
+    - role: verify

@@ -1,0 +1,7 @@
+---
+# Read-only preflight. Changes nothing.
+- name: Homelab preflight
+  hosts: homelab
+  gather_facts: true
+  roles:
+    - role: preflight

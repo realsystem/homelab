@@ -1,0 +1,106 @@
+---
+# Read-only disk planning. Also included by the storage role.
+# Sets: preflight_boot_disk, preflight_pool_names, preflight_fast_free_gib,
+#       preflight_bulk_ids, preflight_dirty_disks
+
+- name: Find the device holding /
+  ansible.builtin.command: findmnt -no SOURCE /
+  register: preflight_root_source
+  changed_when: false
+
+- name: Find the physical disk under it
+  ansible.builtin.command: "lsblk -srno NAME,TYPE {{ preflight_root_source.stdout | trim }}"
+  register: preflight_root_chain
+  changed_when: false
+
+- name: Record the boot disk
+  ansible.builtin.set_fact:
+    preflight_boot_disk: >-
+      {{ (preflight_root_chain.stdout_lines | select('search', ' disk$') | first).split(' ')[0] }}
+
+- name: List existing ZFS pools
+  ansible.builtin.command: zpool list -H -o name
+  register: preflight_zpool_list
+  changed_when: false
+  failed_when: false
+
+- name: Record existing pools
+  ansible.builtin.set_fact:
+    preflight_pool_names: "{{ preflight_zpool_list.stdout_lines if (preflight_zpool_list.rc | default(1)) == 0 else [] }}"
+
+- name: Compute free space after the last partition on the boot disk
+  ansible.builtin.set_fact:
+    preflight_fast_free_gib: >-
+      {{ (((ansible_facts['devices'][preflight_boot_disk]['sectors'] | int)
+           - (ansible_facts['devices'][preflight_boot_disk]['partitions'].values()
+              | map(attribute='start') | map('int') | zip(
+                ansible_facts['devices'][preflight_boot_disk]['partitions'].values()
+                | map(attribute='sectors') | map('int'))
+              | map('sum') | max))
+          * (ansible_facts['devices'][preflight_boot_disk]['sectorsize'] | int)
+          / 1073741824) | round(1) }}
+
+- name: Assert the fast pool can be created
+  ansible.builtin.assert:
+    that: (preflight_fast_free_gib | float) >= (homelab_fast_min_free_gib | float)
+    fail_msg: >-
+      /dev/{{ preflight_boot_disk }} has {{ preflight_fast_free_gib }} GiB free after the last partition;
+      need {{ homelab_fast_min_free_gib }} GiB. Reinstall Ubuntu leaving the rest of the NVMe unpartitioned
+      (about 100 GB root), or lower homelab_fast_min_free_gib.
+  when: homelab_pool_fast not in preflight_pool_names
+
+- name: Pick bulk disk candidates
+  ansible.builtin.set_fact:
+    preflight_bulk_candidates: >-
+      {{ ansible_facts['devices'] | dict2items
+         | selectattr('value.rotational', 'equalto', '1')
+         | selectattr('value.removable', 'equalto', '0')
+         | rejectattr('key', 'equalto', preflight_boot_disk)
+         | selectattr('value.links.ids', 'truthy')
+         | selectattr('value.sectors', 'truthy')
+         | map(attribute='key') | sort | list }}
+  when: homelab_bulk_disks == 'auto'
+
+- name: Resolve bulk disks to stable by-id paths
+  ansible.builtin.set_fact:
+    preflight_bulk_ids: >-
+      {{ preflight_bulk_ids | default([]) + ['/dev/disk/by-id/' ~ (
+           ((ansible_facts['devices'][item]['links']['ids'] | reject('search', '-part') | select('match', '^(ata|scsi)-') | list)
+            + (ansible_facts['devices'][item]['links']['ids'] | reject('search', '-part') | list)) | first)] }}
+  loop: "{{ preflight_bulk_candidates | default([]) }}"
+  when: homelab_bulk_disks == 'auto'
+
+- name: Use the configured bulk disks
+  ansible.builtin.set_fact:
+    preflight_bulk_ids: "{{ homelab_bulk_disks }}"
+  when: homelab_bulk_disks != 'auto'
+
+- name: Assert the bulk disk selection
+  ansible.builtin.assert:
+    that:
+      - preflight_bulk_ids | default([]) | length == homelab_bulk_disk_count | int
+      - homelab_bulk_layout != 'mirror' or (preflight_bulk_ids | length) % 2 == 0
+    fail_msg: >-
+      Found {{ preflight_bulk_ids | default([]) | length }} bulk disk(s), expected {{ homelab_bulk_disk_count }}:
+      {{ preflight_bulk_ids | default([]) }}. Check the drives are connected, or set homelab_bulk_disks
+      to an explicit list of /dev/disk/by-id paths.
+  when: homelab_pool_bulk not in preflight_pool_names
+
+- name: Look for existing signatures on the bulk disks
+  ansible.builtin.command: "wipefs --noheadings --output TYPE {{ item }}"
+  loop: "{{ preflight_bulk_ids | default([]) }}"
+  register: preflight_signatures
+  changed_when: false
+  when: homelab_pool_bulk not in preflight_pool_names
+
+- name: Record disks that carry data
+  ansible.builtin.set_fact:
+    preflight_dirty_disks: "{{ preflight_signatures.results | default([]) | selectattr('stdout', 'defined') | selectattr('stdout', 'truthy') | map(attribute='item') | list }}"
+
+- name: Refuse to touch disks with existing data without explicit consent
+  ansible.builtin.assert:
+    that: (preflight_dirty_disks | length == 0) or (homelab_allow_wipe | bool)
+    fail_msg: >-
+      These disks already carry data or signatures: {{ preflight_dirty_disks }}.
+      This run would ERASE them. If that is intended, re-run with HOMELAB_ALLOW_WIPE=yes:
+      sudo HOMELAB_ALLOW_WIPE=yes ./deploy

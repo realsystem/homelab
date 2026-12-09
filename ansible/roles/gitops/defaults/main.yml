@@ -1,0 +1,6 @@
+---
+gitops_namespace: flux-system
+gitops_age_key_path: "{{ homelab_state_dir }}/age.key"
+gitops_flux_install_url: "https://github.com/fluxcd/flux2/releases/download/{{ homelab_flux_version }}/install.yaml"
+gitops_sync_interval: 5m
+gitops_converge_timeout: 1500

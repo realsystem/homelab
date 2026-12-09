@@ -3,7 +3,9 @@
 Status: proposed
 
 ## Decision
-- Nothing binds `0.0.0.0` by default. Host firewall default-deny inbound.
+- Host firewall (nftables, own table) is default-deny inbound. Services we publish are bound
+  to a private interface only. k3s's API and kubelet ports bind all addresses by design and are
+  protected by the firewall, not by their bind address.
 - k3s `servicelb` and Traefik disabled; NodePort addresses restricted.
 - Ingest and Grafana are published only on the tailnet (Tailscale operator) or
   a WireGuard interface, behind vmauth bearer auth, with TLS.

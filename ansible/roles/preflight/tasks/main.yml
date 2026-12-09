@@ -1,0 +1,97 @@
+---
+# Read-only. Nothing here changes the machine. Fails early with a fix-it message.
+
+- name: Assert OS, architecture and privileges
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['distribution_version'] == homelab_expected_os_version
+      - ansible_facts['architecture'] in ['x86_64', 'aarch64']
+      - ansible_facts['user_id'] == 'root'
+    fail_msg: >-
+      Expected Ubuntu {{ homelab_expected_os_version }} on x86_64 or aarch64, run as root
+      (found {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }},
+      {{ ansible_facts['architecture'] }}, user {{ ansible_facts['user_id'] }}).
+      Run: sudo ./deploy
+
+- name: Assert minimum RAM
+  ansible.builtin.assert:
+    that: (ansible_facts['memtotal_mb'] | int) >= (preflight_min_ram_mb | int)
+    fail_msg: "Found {{ ansible_facts['memtotal_mb'] }} MB RAM, need at least {{ preflight_min_ram_mb }} MB."
+
+- name: Assert cluster path is configured
+  ansible.builtin.assert:
+    that: homelab_cluster_path | length > 0
+    fail_msg: Set homelab_cluster_path in ansible/inventory/host_vars/<host>/vars.yml.
+
+- name: Check time synchronisation
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: preflight_ntp
+  changed_when: false
+  until: preflight_ntp.stdout | trim == 'yes'
+  retries: 10
+  delay: 6
+  failed_when: preflight_ntp.stdout | trim != 'yes'
+
+- name: Check outbound reachability
+  ansible.builtin.uri:
+    url: "{{ item }}"
+    method: HEAD
+    timeout: 20
+    status_code: "{{ range(200, 500) | list }}"
+  loop: "{{ preflight_reachability_urls }}"
+  changed_when: false
+
+- name: Check the Tailscale apt repository has this Ubuntu release
+  ansible.builtin.uri:
+    url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+    method: HEAD
+    timeout: 20
+    status_code: 200
+  when: homelab_tailnet_enabled | bool
+  changed_when: false
+
+- name: Check whether k3s is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: preflight_k3s_binary
+
+- name: Check that k3s ports are free
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ item }}"
+    state: stopped
+    timeout: 2
+  loop: "{{ preflight_k3s_ports }}"
+  when: not preflight_k3s_binary.stat.exists
+  changed_when: false
+
+- name: Look for credentials stored by an earlier run
+  ansible.builtin.stat:
+    path: "{{ preflight_secrets_dir }}/{{ item }}"
+  loop: [ts_authkey, ts_oauth_client_id, ts_oauth_client_secret]
+  register: preflight_stored_secrets
+
+- name: Assert required credentials are available
+  ansible.builtin.assert:
+    that:
+      - not (homelab_tailnet_enabled | bool) or (homelab_ts_authkey | length > 0) or preflight_stored_secrets.results[0].stat.exists
+      - >-
+        not (homelab_tailscale_operator_enabled | bool)
+        or ((homelab_ts_oauth_client_id | length > 0) and (homelab_ts_oauth_client_secret | length > 0))
+        or (preflight_stored_secrets.results[1].stat.exists and preflight_stored_secrets.results[2].stat.exists)
+    fail_msg: >-
+      Missing Tailscale credentials. Run:
+      sudo TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
+      (or set homelab_tailnet_enabled / homelab_tailscale_operator_enabled to false).
+
+- name: Check the storage plan
+  ansible.builtin.include_tasks: disks.yml
+
+- name: Preflight passed
+  ansible.builtin.debug:
+    msg:
+      - "Boot disk: /dev/{{ preflight_boot_disk }}"
+      - "Pools already present: {{ preflight_pool_names | join(', ') | default('none', true) }}"
+      - "Bulk disks: {{ preflight_bulk_ids | default([]) }}"
+      - "Disks with existing signatures: {{ preflight_dirty_disks | default([]) }}"

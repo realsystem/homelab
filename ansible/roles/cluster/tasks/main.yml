@@ -1,0 +1,47 @@
+---
+- name: Install k3s prerequisites
+  ansible.builtin.include_role:
+    name: k3s.orchestration.prereq
+
+# Render here: a lookup inside the included role would search that role's templates.
+- name: Render the k3s server config
+  ansible.builtin.set_fact:
+    cluster_server_config: "{{ lookup('ansible.builtin.template', 'k3s-config.yaml.j2') }}"
+
+- name: Install and start the k3s server
+  ansible.builtin.include_role:
+    name: k3s.orchestration.k3s_server
+  vars:
+    api_endpoint: "{{ homelab_node_ip }}"
+    user_kubectl: false
+    k3s_server_config_mode: "0600"
+    server_config_yaml: "{{ cluster_server_config }}"
+
+- name: Wait for the node to be Ready
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Node
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 300
+  register: cluster_nodes
+
+- name: Give the admin user a kubeconfig
+  when: homelab_admin_user != 'root'
+  block:
+    - name: Create the admin user's .kube directory
+      ansible.builtin.file:
+        path: "~{{ homelab_admin_user }}/.kube"
+        state: directory
+        owner: "{{ homelab_admin_user }}"
+        mode: "0700"
+
+    - name: Copy the kubeconfig
+      ansible.builtin.copy:
+        src: "{{ homelab_kubeconfig }}"
+        dest: "~{{ homelab_admin_user }}/.kube/config"
+        remote_src: true
+        owner: "{{ homelab_admin_user }}"
+        mode: "0600"

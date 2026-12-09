@@ -1,0 +1,15 @@
+---
+# Pinned collection versions. Changes go through Renovate PRs.
+collections:
+  - name: community.general
+    version: 14.1.0
+  - name: kubernetes.core
+    version: 6.6.0
+  - name: ansible.posix
+    version: 2.2.2
+  - name: https://github.com/k3s-io/k3s-ansible.git
+    type: git
+    version: 1.3.0
+  - name: https://github.com/artis3n/ansible-collection-tailscale.git
+    type: git
+    version: v1.2.1

@@ -126,7 +126,10 @@ module is backup, wipe, restore.
 
 ## 6. Network exposure
 
-Principle: nothing listens on `0.0.0.0` by accident.
+Principle: nothing is reachable from the network by accident. The k3s API (6443) and
+kubelet (10250) ports bind on all addresses by design (pods reach the API through the
+node address), so the host firewall is the control: inbound is dropped except from
+loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 
 - Host: nftables default-deny inbound; allow SSH only from the management
   source and the tailnet.
@@ -156,6 +159,7 @@ Principle: nothing listens on `0.0.0.0` by accident.
 | Host automation | Ansible plus one POSIX shim, no custom tools | 0007 |
 | First-run inputs and secrets | env vars for human credentials, generated once for the rest | 0008 |
 | Test tooling | lint, flux-local, vmalert-tool, Chainsaw, Hurl, gitleaks | 0009 |
+| Secrets server | SOPS now; OpenBao optional later; not HashiCorp Vault | 0010 |
 
 ## 8. Repository layout
 
@@ -168,6 +172,7 @@ homelab/
     adr/                            decision records
     runbooks/                       migrate-host, restore, upgrade, no-data triage
   deploy                            ~15-line POSIX shim: installs Ansible, runs a playbook
+  ansible.cfg                       at the repo root so tools and CI find it
   ansible/                          playbooks, roles, inventory, pinned collections
                                     (base, storage, network, k3s, gitops, verify)
   platform/                         Flux: cert-manager, tailscale, csi, backup, self-monitoring

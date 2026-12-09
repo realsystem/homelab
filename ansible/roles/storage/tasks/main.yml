@@ -1,0 +1,143 @@
+---
+- name: Plan the disks (same read-only checks as preflight)
+  ansible.builtin.include_role:
+    name: preflight
+    tasks_from: disks
+
+# ---------------------------------------------------------------- fast pool
+- name: Read the partition table of the boot disk
+  community.general.parted:
+    device: "/dev/{{ preflight_boot_disk }}"
+    unit: MiB
+    state: info
+  register: storage_boot_table
+  when: homelab_pool_fast not in preflight_pool_names
+
+- name: Check whether the fast partition already exists
+  ansible.builtin.stat:
+    path: "{{ storage_fast_dev }}"
+  register: storage_fast_part
+  when: homelab_pool_fast not in preflight_pool_names
+
+- name: Create the fast partition in the free space after the last partition
+  community.general.parted:
+    device: "/dev/{{ preflight_boot_disk }}"
+    label: gpt
+    number: "{{ (storage_boot_table.partitions | map(attribute='num') | max) + 1 }}"
+    name: "{{ homelab_fast_partlabel }}"
+    part_start: "{{ ((storage_boot_table.partitions | map(attribute='end') | map('float') | max) | round(0, 'ceil') | int) + 1 }}MiB"
+    part_end: 100%
+    state: present
+  when:
+    - homelab_pool_fast not in preflight_pool_names
+    - not storage_fast_part.stat.exists
+
+- name: Let udev create the partition links
+  ansible.builtin.command: udevadm settle
+  changed_when: false
+  when: homelab_pool_fast not in preflight_pool_names
+
+- name: Wait for the fast partition device
+  ansible.builtin.wait_for:
+    path: "{{ storage_fast_dev }}"
+    timeout: 30
+  when: homelab_pool_fast not in preflight_pool_names
+
+# ---------------------------------------------------------------- safety
+- name: Check SMART health of the bulk disks before using them
+  ansible.builtin.command: "smartctl -H {{ item }}"
+  loop: "{{ preflight_bulk_ids }}"
+  changed_when: false
+  when: homelab_pool_bulk not in preflight_pool_names
+
+- name: Erase old signatures on disks you approved for wiping
+  ansible.builtin.command: "wipefs --all --force {{ item }}"
+  loop: "{{ preflight_dirty_disks }}"
+  changed_when: true
+  when:
+    - homelab_pool_bulk not in preflight_pool_names
+    - homelab_allow_wipe | bool
+
+# ---------------------------------------------------------------- pools
+- name: Create the fast pool
+  community.general.zpool:
+    name: "{{ homelab_pool_fast }}"
+    vdevs:
+      - disks: ["{{ storage_fast_dev }}"]
+    pool_properties: "{{ storage_pool_properties | combine({'ashift': 12}) }}"
+    filesystem_properties: "{{ storage_fs_properties }}"
+    state: present
+  when: homelab_pool_fast not in preflight_pool_names
+
+- name: Build the bulk vdev layout
+  ansible.builtin.set_fact:
+    storage_bulk_vdevs: >-
+      {%- set out = [] -%}
+      {%- if homelab_bulk_layout == 'mirror' -%}
+        {%- for pair in preflight_bulk_ids | batch(2) -%}
+          {%- set _ = out.append({'type': 'mirror', 'disks': pair | list}) -%}
+        {%- endfor -%}
+      {%- else -%}
+        {%- set _ = out.append({'type': homelab_bulk_layout, 'disks': preflight_bulk_ids}) -%}
+      {%- endif -%}
+      {{ out }}
+  when: homelab_pool_bulk not in preflight_pool_names
+
+- name: Create the bulk pool
+  community.general.zpool:
+    name: "{{ homelab_pool_bulk }}"
+    vdevs: "{{ storage_bulk_vdevs }}"
+    pool_properties: "{{ storage_pool_properties | combine({'ashift': 12}) }}"
+    filesystem_properties: "{{ storage_fs_properties }}"
+    state: present
+  when: homelab_pool_bulk not in preflight_pool_names
+
+# ---------------------------------------------------------------- datasets
+- name: Create datasets
+  community.general.zfs:
+    name: "{{ item.name }}"
+    state: present
+    extra_zfs_properties: "{{ item.props }}"
+  loop: "{{ storage_datasets }}"
+
+# ---------------------------------------------------------------- ARC cap
+- name: Cap the ZFS ARC at module load
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs-homelab.conf
+    content: "options zfs zfs_arc_max={{ storage_arc_max_bytes }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the live ARC cap
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  register: storage_arc_live
+
+- name: Apply the ARC cap to the running kernel
+  ansible.builtin.command:
+    cmd: tee /sys/module/zfs/parameters/zfs_arc_max
+    stdin: "{{ storage_arc_max_bytes }}"
+  when: (storage_arc_live.content | b64decode | trim) != storage_arc_max_bytes | string
+  changed_when: true
+
+# ---------------------------------------------------------------- snapshots, health
+- name: Configure sanoid snapshot policy
+  ansible.builtin.template:
+    src: sanoid.conf.j2
+    dest: /etc/sanoid/sanoid.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable sanoid snapshots
+  ansible.builtin.systemd:
+    name: sanoid.timer
+    enabled: true
+    state: started
+
+- name: Enable SMART monitoring
+  ansible.builtin.systemd:
+    name: smartmontools
+    enabled: true
+    state: started

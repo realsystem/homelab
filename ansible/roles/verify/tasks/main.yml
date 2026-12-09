@@ -1,0 +1,160 @@
+---
+# Assertions and a summary. Changes nothing except a short-lived test namespace.
+
+- name: Read pool health
+  ansible.builtin.command: zpool list -H -o name,health
+  register: verify_pools
+  changed_when: false
+
+- name: Assert both pools are ONLINE
+  ansible.builtin.assert:
+    that:
+      - verify_pools.stdout_lines | select('match', '^' ~ homelab_pool_fast ~ '\t') | list | length == 1
+      - verify_pools.stdout_lines | select('match', '^' ~ homelab_pool_bulk ~ '\t') | list | length == 1
+      - verify_pools.stdout_lines | reject('search', '\tONLINE$') | list | length == 0
+    fail_msg: "Pools are not all ONLINE: {{ verify_pools.stdout_lines }}"
+
+- name: Read the live ARC cap
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  register: verify_arc
+
+- name: Assert the ARC cap is applied
+  ansible.builtin.assert:
+    that: (verify_arc.content | b64decode | trim | int) == (homelab_arc_max_gib | int) * 1073741824
+
+- name: Check the node
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Node
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 120
+
+- name: Check the storage classes
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: verify_sc
+
+- name: Assert the fast and bulk classes exist
+  ansible.builtin.assert:
+    that:
+      - "'fast' in (verify_sc.resources | map(attribute='metadata.name') | list)"
+      - "'bulk' in (verify_sc.resources | map(attribute='metadata.name') | list)"
+    fail_msg: "Storage classes found: {{ verify_sc.resources | map(attribute='metadata.name') | list }}"
+
+- name: Check Flux Kustomizations
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    namespace: flux-system
+  register: verify_flux
+
+- name: Assert every Kustomization is Ready
+  ansible.builtin.assert:
+    that: >-
+      (item.status.conditions | default([])
+       | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first | default('False')) == 'True'
+    fail_msg: "Kustomization {{ item.metadata.name }} is not Ready. Run: kubectl -n flux-system get kustomizations"
+  loop: "{{ verify_flux.resources }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: Test that each storage class can provision and mount a volume
+  when: verify_pvc_test | bool
+  block:
+    - name: Create a throwaway namespace
+      kubernetes.core.k8s:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ verify_namespace }}"
+
+    - name: Run a pod that writes to a new volume of each class
+      kubernetes.core.k8s:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        state: present
+        wait: true
+        wait_timeout: 300
+        wait_property:
+          property: status.phase
+          value: Succeeded
+        definition:
+          - apiVersion: v1
+            kind: PersistentVolumeClaim
+            metadata:
+              name: "pvc-{{ item }}"
+              namespace: "{{ verify_namespace }}"
+            spec:
+              accessModes: [ReadWriteOnce]
+              storageClassName: "{{ item }}"
+              resources:
+                requests:
+                  storage: 1Gi
+          - apiVersion: v1
+            kind: Pod
+            metadata:
+              name: "write-{{ item }}"
+              namespace: "{{ verify_namespace }}"
+            spec:
+              restartPolicy: Never
+              containers:
+                - name: write
+                  image: "{{ verify_pvc_test_image }}"
+                  command: ["sh", "-c", "echo ok > /data/probe && test -s /data/probe"]
+                  volumeMounts:
+                    - { name: data, mountPath: /data }
+              volumes:
+                - name: data
+                  persistentVolumeClaim:
+                    claimName: "pvc-{{ item }}"
+      loop: [fast, bulk]
+
+  always:
+    - name: Remove the throwaway namespace
+      kubernetes.core.k8s:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        state: absent
+        kind: Namespace
+        name: "{{ verify_namespace }}"
+        wait: true
+        wait_timeout: 300
+
+- name: Gather listening sockets
+  community.general.listen_ports_facts:
+
+- name: Find unexpected TCP listeners on all addresses
+  ansible.builtin.set_fact:
+    verify_unexpected: >-
+      {{ ansible_facts['tcp_listen']
+         | selectattr('address', 'in', ['0.0.0.0', '::'])
+         | rejectattr('port', 'in', verify_allowed_listen_ports)
+         | map(attribute='port') | unique | sort | list }}
+
+- name: Report unexpected listeners
+  ansible.builtin.assert:
+    that: (verify_unexpected | length == 0) or not (verify_strict_listeners | bool)
+    success_msg: "TCP listeners on all addresses outside the allow list: {{ verify_unexpected }} (the host firewall still blocks them)"
+    fail_msg: "Unexpected TCP listeners on all addresses: {{ verify_unexpected }}"
+
+- name: Check whether a reboot is pending
+  ansible.builtin.stat:
+    path: /run/reboot-required
+  register: verify_reboot
+
+- name: Summary
+  ansible.builtin.debug:
+    msg:
+      - "Pools: {{ verify_pools.stdout_lines }}"
+      - "Kubeconfig: {{ homelab_kubeconfig }} (copied to ~{{ homelab_admin_user }}/.kube/config)"
+      - "SOPS age PUBLIC key (use it to encrypt secrets in Git): {{ gitops_age_public.stdout | default('see ' ~ homelab_state_dir ~ '/age.key') }}"
+      - "REQUIRED: copy {{ homelab_state_dir }}/age.key off this machine now. Backups on this box cannot protect it."
+      - "Reboot pending: {{ verify_reboot.stat.exists }}"

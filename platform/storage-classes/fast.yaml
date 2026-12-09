@@ -1,0 +1,16 @@
+---
+# Fast tier. The pool name comes from the homelab-vars ConfigMap (Flux postBuild).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast
+provisioner: zfs.csi.openebs.io
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+parameters:
+  fstype: zfs
+  poolname: ${HOMELAB_POOL_FAST}/k8s
+  compression: zstd
+  dedup: "off"
+  thinprovision: "yes"

@@ -1,0 +1,31 @@
+---
+- name: Write the host firewall rules
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: Apply nftables rules
+
+- name: Enable the firewall at boot
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Flush handlers so the firewall is active before the cluster starts
+  ansible.builtin.meta: flush_handlers
+
+- name: Join the tailnet on the host
+  ansible.builtin.include_role:
+    name: artis3n.tailscale.machine
+  vars:
+    tailscale_authkey: >-
+      {{ homelab_ts_authkey if homelab_ts_authkey | length > 0
+         else lookup('ansible.builtin.file', homelab_state_dir ~ '/secrets/ts_authkey') }}
+    tailscale_args: "{{ network_tailscale_args }}"
+    tailscale_tags: "{{ homelab_tailscale_tags }}"
+    state: present
+  when: homelab_tailnet_enabled | bool

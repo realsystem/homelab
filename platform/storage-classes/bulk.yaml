@@ -1,0 +1,16 @@
+---
+# Bulk tier. In Phase 2 this class can be re-pointed at NFS without touching workloads.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: bulk
+provisioner: zfs.csi.openebs.io
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+parameters:
+  fstype: zfs
+  poolname: ${HOMELAB_POOL_BULK}/k8s
+  compression: zstd
+  dedup: "off"
+  thinprovision: "yes"

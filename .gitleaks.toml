@@ -1,0 +1,12 @@
+title = "homelab"
+
+[extend]
+useDefault = true
+
+# Hard rule: the generic core must not name sites, farms or hardware.
+# Specifics belong only in ansible/inventory, clusters/ and examples/.
+[[rules]]
+id = "specific-in-core"
+description = "Site, farm, hardware or device-specific string in generic core code"
+regex = '''(?i)(supermicro|lenovo|m720|\bx10\b|\bfarm\b|realsystem|nvme[0-9]n[0-9]|/dev/sd[a-z])'''
+path = '''^(ansible/roles|ansible/playbooks|platform|modules)/'''

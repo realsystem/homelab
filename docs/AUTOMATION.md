@@ -45,11 +45,14 @@ lines. It exists because Ansible has to be installed before it can run.
 ```
 
 What the shim does, in order:
-1. Install `git` and `ansible-core` from apt if missing.
-2. `ansible-galaxy collection install -r ansible/requirements.yml` (versions
+1. Refuse to run unless root, and say how to pass credentials
+   (`sudo VAR=value ./deploy`).
+2. Install `git` and `ansible-core` from apt if missing.
+3. `ansible-galaxy collection install -r ansible/requirements.yml` (versions
    pinned).
-3. `ansible-playbook ansible/playbooks/<verb>.yml`, logging to
-   `/var/log/homelab/deploy.log`.
+4. `ansible-playbook ansible/playbooks/<verb>.yml`, logging to
+   `/var/log/homelab/deploy.log`. `ansible.cfg` lives at the repo root so
+   linters and CI find it.
 
 Verbs map to playbooks and keep the names from the requirements: `check`,
 `site` (init + render + up), `status`, `backup`, `restore`, `migrate-host`,
@@ -86,7 +89,7 @@ Goal: no prerequisites on another machine. Three kinds of input:
 | Kind | Examples | How it gets in |
 |---|---|---|
 | Non-secret config | module list, retention, interface names, STALE_AFTER | `ansible/inventory/host_vars/home/vars.yml` (committed, instance layer) |
-| External credentials a human must create | Tailscale auth key, Tailscale operator OAuth client | environment variables on first run: `TS_AUTHKEY`, `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`. Stored root-only under `/etc/homelab/` (0600) |
+| External credentials a human must create | Tailscale auth key, Tailscale operator OAuth client | environment variables on first run (`sudo VAR=value ./deploy`): `TS_AUTHKEY`, `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`. Stored root-only under `/etc/homelab/` (0600) |
 | Generated secrets | ingest tokens, Grafana admin password, Mosquitto passwords, age key | generated on first run, created only if absent so re-runs never rotate them |
 
 How the generated secrets are handled:
@@ -134,9 +137,14 @@ Pure assertions, no shell:
   installs, so this is checked rather than assumed.
 - Node Ready, StorageClasses `fast` and `bulk` exist, a test PVC binds on each
   and is removed.
-- Nothing listens on 0.0.0.0 except SSH (socket facts).
-- Tailnet endpoint reachable; unauthenticated write to vmauth is rejected.
+- TCP listeners on all addresses are listed against an allow list (SSH and the
+  k3s API and kubelet ports). k3s binds those ports on every address by design;
+  the host firewall drops them from everywhere except loopback, pods and the
+  tailnet. Unexpected listeners are reported, and fail the run only when
+  `verify_strict_listeners` is true.
 - Flux Kustomizations all Ready.
+- Deferred until the telemetry module exists: tailnet endpoint reachable and an
+  unauthenticated write to vmauth rejected.
 
 ## 8. Day-2 operations
 
@@ -164,7 +172,7 @@ installer.
 
 ```
 git clone https://github.com/realsystem/homelab && cd homelab
-TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
+sudo TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
 ```
 
 Optional later: a cloud-init `autoinstall.yaml` on a second USB (volume label
@@ -199,7 +207,21 @@ Only these, each small:
 No custom Python. If a ready-made tool turns out not to exist for a job, a
 utility is added only with an ADR saying why.
 
-## 12. Open items
+## 12. Implementation status
+
+| Item | State |
+|---|---|
+| `deploy` shim, `ansible.cfg`, pinned collections | written; shellcheck clean |
+| Roles: preflight, base, storage, network, cluster, gitops, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
+| Disk planning and safety checks | exercised against simulated hardware: pass and each failure path (too little free space, wrong disk count, existing data without consent) |
+| Firewall template | renders; passes `nft -c` |
+| Flux platform (OpenEBS ZFS, storage classes, Tailscale operator) | written; structure checked; schema validation runs in CI only |
+| ZFS, partitioning, k3s, Flux, Tailscale tasks | **not run**: need the real machine |
+| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented yet |
+| Telemetry module and its acceptance tests | not implemented yet |
+| Generated secrets other than the age key (ingest tokens, Grafana admin) | deferred to the telemetry module |
+
+## 13. Open items
 
 - Confirm `ansible-core` from the Ubuntu 26.04 archive is recent enough for
   `community.general` 11.x; if not, install it from the Ansible PPA or `pipx`
