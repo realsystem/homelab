@@ -1,0 +1,222 @@
+# Homelab platform: design
+
+Status: draft v1. Software side only. Hardware facts below were supplied by the
+owner; items marked **VERIFY** have not been checked on the machine.
+
+## 1. Goals
+
+A single-node, bare-metal Kubernetes platform for a home lab that:
+
+1. Hosts a reusable telemetry ingest stack (see
+   [requirements/telemetry-ingest.md](requirements/telemetry-ingest.md)) as one
+   module among several.
+2. Leaves room for unrelated home workloads (other namespaces, own quotas).
+3. Is reproducible from this repo: host setup, cluster, platform services and
+   apps are all code. Rebuilding the box from a blank disk is a runbook, not
+   archaeology.
+4. Can grow: a second node (Phase 2) and a NAS-backed bulk tier must not need a
+   rewrite.
+
+Non-goals: HA on one node, public internet exposure, any required SaaS.
+
+## 2. Hardware (Phase 1)
+
+| Item | Value |
+|---|---|
+| Machine | Supermicro X10-generation board, Docker/k8s host |
+| RAM | 64 GB |
+| Drive bays | 4 x 3.5" |
+| PCIe | several free slots |
+| Disks on hand | a pool of 2 TB 3.5" HDDs (age and SMART state unknown) |
+| Fast storage plan | NVMe SSD on a PCIe adapter (boot + fast tier) |
+| OS | Ubuntu Server 26.04 LTS (assumed from "ubuntu 26 server") |
+
+### Decision record: what the "fast" tier is
+
+The earlier suggestion of "an SSD" does **not** replace any 3.5" HDD. The four
+bays stay as 4 x 2 TB HDD (the bulk tier). The fast tier is an **NVMe SSD in a
+PCIe slot**, which also holds the OS. No drive bay is spent on it. Existing
+disks are reused as-is; they can be swapped for larger ones later with
+`zpool replace` (section 4).
+
+### Hardware items to VERIFY before installing
+
+- **NVMe boot on this X10 board.** Older X10 BIOS versions may not boot from
+  NVMe. Update to the latest BIOS first. Fallback if it still cannot boot:
+  keep `/boot` and the ESP on a tiny SATA SSD or USB stick, with everything
+  else on the NVMe.
+- **Single NVMe has no redundancy.** A second NVMe in a mirror needs either a
+  second adapter or a dual-slot adapter, and the latter needs PCIe
+  bifurcation in BIOS. Until then the fast tier is non-redundant, so section 5
+  (backups to the bulk pool) is mandatory, not optional.
+- **Disk health.** Run `smartctl -t long` and a destructive burn-in
+  (`badblocks`) on each 2 TB disk before it joins the pool. Keep the spares.
+- **BMC/IPMI** must stay off the tailnet and the internet (management VLAN or
+  unplugged).
+- NVMe choice: prefer a drive with power-loss protection or decent endurance.
+  Telemetry writes are small, but the TSDB writes continuously.
+
+## 3. Layers
+
+```
+Layer 3  Workloads   telemetry | home-services | other tenants  (one namespace each)
+Layer 2  Platform    Flux (GitOps), SOPS/age, cert-manager, Tailscale operator,
+                     CSI storage classes, backup jobs, self-monitoring
+Layer 1  Cluster     k3s single node, embedded etcd, flannel + built-in NetworkPolicy
+Layer 0  Host        Ubuntu 26.04 LTS, ZFS, chrony, nftables, unattended security updates
+Disks    NVMe: ESP + root (ext4) + "fast" ZFS pool  |  4 x 2 TB HDD: "bulk" ZFS pool
+```
+
+Each layer is installed by a different mechanism and can be rebuilt on its own:
+
+| Layer | Mechanism | Directory |
+|---|---|---|
+| 0 Host | Ansible (idempotent, re-runnable) | `host/` |
+| 1 Cluster | k3s install via Ansible role, config as file | `host/` |
+| 2 Platform | Flux Kustomizations | `platform/` |
+| 3 Workloads | Flux Kustomizations, opt-in modules | `modules/`, `clusters/` |
+
+## 4. Storage
+
+### Pools
+
+- **`fast`** (NVMe): one ZFS pool on a partition of the NVMe, `ashift=12`,
+  `compression=zstd`. Holds VictoriaMetrics data, Grafana state, Mosquitto
+  persistence, other latency-sensitive PVCs. Root filesystem stays ext4 (about
+  100 GB) so the host boots without ZFS import issues.
+- **`bulk`** (4 x 2 TB HDD): one ZFS pool of **two mirrored pairs**
+  (about 4 TB usable). Holds snapshots, backups, Parquet/CSV archives,
+  media and anything big or cold.
+
+Why two mirrors rather than raidz1: the disks are old and unknown, so raidz1
+rebuild risk is high; mirrors give better IOPS, resilver only touches one pair,
+and the pool can be upgraded two disks at a time. Usable capacity is the same
+as raidz2 (about 4 TB) with better performance. Reconsider raidz2 only if
+capacity per disk becomes the constraint.
+
+Rules:
+- Always address disks by `/dev/disk/by-id`, never `/dev/sdX`.
+- `autoexpand=on`; growing = replace both disks of a pair with bigger ones.
+- Scrub monthly, SMART monitoring and alerts for both pools.
+- ARC limited to **8 GiB** by default (`zfs_arc_max`), configurable, so the
+  other 56 GB stay available for workloads.
+
+### Kubernetes storage classes
+
+| Class | Backed by | Use |
+|---|---|---|
+| `fast` | OpenEBS ZFS LocalPV on `fast` | databases, TSDB, anything with IOPS needs |
+| `bulk` | OpenEBS ZFS LocalPV on `bulk` | archives, backups, media |
+| `bulk-nfs` (Phase 2) | NFS CSI to the NAS | replaces `bulk` without touching workloads |
+
+Workloads name a class and never a path or a host, so Phase 2 is a class swap
+plus a restore.
+
+## 5. Backup and recovery
+
+- Application level: `vmbackup` CronJob writes TSDB snapshots to a `bulk` PVC.
+- Filesystem level: ZFS snapshots (sanoid-style schedule) of both pools, and
+  `zfs send` of `fast` to `bulk`. This covers the single-NVMe risk.
+- Cluster level: etcd snapshots from k3s to `bulk`; the entire cluster state is
+  also in Git, so loss of the NVMe means reinstall and restore PVC data.
+- Optional module, off by default: restic to any S3/SFTP/rclone target.
+
+Restore must be tested, not assumed. The first CI milestone for the telemetry
+module is backup, wipe, restore.
+
+## 6. Network exposure
+
+Principle: nothing listens on `0.0.0.0` by accident.
+
+- Host: nftables default-deny inbound; allow SSH only from the management
+  source and the tailnet.
+- k3s: `servicelb` and the bundled Traefik disabled. `kube-proxy`
+  `nodeport-addresses` restricted so NodePorts do not bind on every
+  interface. `node-ip` set explicitly.
+- Default exposure path is the **Tailscale Kubernetes operator** (or a
+  WireGuard interface with a bound LoadBalancer address): ingest and Grafana are
+  reachable only on the tailnet.
+- Ingest auth: **vmauth** with per-token bearer auth and rate limits. TLS comes
+  from Tailscale certs, or from cert-manager with an internal CA for plain
+  WireGuard.
+- LAN access for other home services is a separate, explicit opt-in gateway on a
+  named LAN address, never the default.
+- NetworkPolicy: default-deny per namespace, explicit allows.
+
+## 7. Platform choices (summary; details in `adr/`)
+
+| Concern | Choice | ADR |
+|---|---|---|
+| Distribution | k3s, `--cluster-init` (embedded etcd) so a second node can join later | 0001 |
+| Storage tiers | NVMe `fast` + HDD `bulk`, ZFS, OpenEBS ZFS LocalPV | 0002 |
+| Exposure | Tailscale operator, vmauth, no 0.0.0.0 | 0003 |
+| GitOps and secrets | Flux + SOPS/age | 0004 |
+| Telemetry charts | plain Helm charts, no VM operator | 0005 |
+| TSDB | VictoriaMetrics single-node (accepts old and out-of-order samples) | 0006 |
+
+## 8. Repository layout
+
+```
+homelab/
+  README.md
+  docs/
+    DESIGN.md                       this file
+    requirements/telemetry-ingest.md   original target spec
+    adr/                            decision records
+    runbooks/                       migrate-host, restore, upgrade, no-data triage
+  host/                             Ansible: zfs, k3s, nftables, chrony, hardening
+  platform/                         Flux: cert-manager, tailscale, csi, backup, self-monitoring
+  modules/                          generic, opt-in, parameterised
+    telemetry/                      tsdb, grafana, alerting, mqtt, ingress, backup components
+  clusters/
+    home/                           this lab's instance: values, enabled modules, SOPS secrets
+  examples/
+    remote-sites-farm/              overlay for the driving use case
+    generic-iot/
+  clients/                          vmagent template + systemd/compose unit, label contract
+  tests/                            kind/k3d acceptance tests, grep guard, prod guard
+  scripts/deploy                    thin wrapper (init render check up down status backup
+                                    restore migrate-host upgrade test)
+  .github/                          CI (pinned actions), Dependabot, gitleaks
+```
+
+Why one repo: the host, cluster and modules are one lifecycle for a single
+operator, and a standalone repo keeps `modules/` reusable. The rule from the
+requirements still applies: `modules/` and `platform/` are generic. Anything
+site-, farm- or hardware-specific lives in `examples/` or `clusters/home/`.
+
+## 9. Resource budget (64 GB, indicative)
+
+| Component | RAM |
+|---|---|
+| Host + k3s + CNI | about 3 GB |
+| ZFS ARC (capped) | 8 GB |
+| Flux, cert-manager, Tailscale operator, CSI, self-monitoring | about 2 GB |
+| Telemetry (VictoriaMetrics, vmauth, vmalert, Grafana, Alertmanager, Mosquitto) | 8 to 10 GB |
+| **Free for other workloads** | about 40 GB |
+
+PriorityClasses make ingest win under pressure; each namespace gets a
+ResourceQuota.
+
+## 10. Phased delivery
+
+1. Host: Ansible role for Ubuntu 26.04, ZFS pools, k3s, nftables. Runbook for
+   the hardware checks in section 2.
+2. Platform: Flux, SOPS/age, Tailscale operator, storage classes.
+3. Telemetry core: VictoriaMetrics, vmauth, backfill / outage-replay / auth
+   tests running on k3d in CI.
+4. Grafana provisioning and alerting, including the stale-source rule with
+   `STALE_AFTER` and `EXPECTED_OFFLINE`.
+5. Backup, restore and `migrate-host`.
+6. MQTT, raw archive export, second example overlay, sizing notes.
+
+## 11. Open items
+
+- Exact X10 board model and BIOS version (NVMe boot).
+- NVMe model and size; whether a second NVMe for a mirror is planned.
+- Which other home workloads go on this box (sets the quotas).
+- Confirm the target is Ubuntu 26.04 LTS.
+- Repo visibility: treat as public. No hostnames, IPs, tokens or site names in
+  committed plaintext; instance secrets are SOPS-encrypted.
+- Docker-dependent tests are "verified in CI only" until a daemon is available
+  to the build environment.
