@@ -59,10 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           for mode in tailscale wireguard none; do
-            mkdir -p "/tmp/expose-$mode"
-            printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [%s/tests/exposure]\ncomponents: [%s/platform/components/expose-private/%s]\n' \
-              "$PWD" "$PWD" "$mode" > "/tmp/expose-$mode/kustomization.yaml"
-            kubectl kustomize "/tmp/expose-$mode" > "/tmp/expose-$mode.yaml"
+            kubectl kustomize "tests/exposure/$mode" > "/tmp/expose-$mode.yaml"
             sel='select(.metadata.name == "ingest")'
             test "$(yq "$sel | .metadata.annotations[\"example.org/keep-me\"]" "/tmp/expose-$mode.yaml")" = "yes"
             test "$(yq 'select(.metadata.name == "internal") | .spec.type // "unset"' "/tmp/expose-$mode.yaml")" = "unset"
