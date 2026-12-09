@@ -1,8 +1,10 @@
 ---
+# Ubuntu starts ssh through socket activation, so ssh.service may not be running;
+# "reloaded" fails on a stopped unit, "restarted" works either way and keeps sessions.
 - name: Reload ssh
   ansible.builtin.systemd:
     name: ssh
-    state: reloaded
+    state: restarted
 
 - name: Restart journald
   ansible.builtin.systemd:

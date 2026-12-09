@@ -123,7 +123,11 @@ Hard failures, with a message that says exactly how to fix it:
   (`homelab_bulk_min_size_gib`). The run requires exactly the configured count (4).
   Disks are always referenced by `/dev/disk/by-id`. Set `homelab_bulk_disks` to an
   explicit list to bypass auto-selection.
-- SMART overall health passes for every disk.
+- Boot disk uses a GPT partition table (anything else stops the run; converting
+  would wipe it).
+- SMART health is checked in the storage stage, just before pool creation: a disk
+  that cannot be read or reports itself failing stops the run; log warnings are
+  only reported.
 - Disks that carry existing data or signatures stop the run unless
   `HOMELAB_ALLOW_WIPE=yes` is set. This is the single irreversible decision, so
   it is an explicit, one-time act.

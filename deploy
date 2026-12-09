@@ -11,6 +11,15 @@ fi
 
 cd "$(dirname "$0")"
 verb="${1:-site}"
+case "$verb" in
+  *[!a-z-]* | '') verb=invalid ;;
+esac
+if [ ! -f "ansible/playbooks/${verb}.yml" ]; then
+  printf "Unknown verb '%s'. Available:" "${1:-}" >&2
+  for p in ansible/playbooks/*.yml; do p="${p##*/}"; printf ' %s' "${p%.yml}" >&2; done
+  echo >&2
+  exit 2
+fi
 
 if ! command -v ansible-playbook >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
   apt-get update -qq

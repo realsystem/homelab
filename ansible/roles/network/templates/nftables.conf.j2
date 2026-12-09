@@ -30,6 +30,8 @@ table inet homelab {
 {% if homelab_tailnet_enabled | bool %}
 		# Tailnet traffic; Tailscale ACLs govern who may connect.
 		iifname "{{ network_tailscale_iface }}" accept
+		# Direct (non-relayed) WireGuard connections from tailnet peers.
+		udp dport {{ network_tailscale_port }} accept
 {% endif %}
 
 		ip protocol icmp accept

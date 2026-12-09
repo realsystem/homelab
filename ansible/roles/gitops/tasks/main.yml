@@ -1,13 +1,14 @@
 ---
 # ------------------------------------------------------------ source of truth
 - name: Find this checkout's repository URL
-  ansible.builtin.command: git -C "{{ playbook_dir }}" remote get-url origin
+  # safe.directory: the checkout belongs to the admin user, but this runs as root.
+  ansible.builtin.command: git -c safe.directory='*' -C "{{ playbook_dir }}" remote get-url origin
   register: gitops_origin  # noqa: command-instead-of-module
   changed_when: false
   when: homelab_repo_url | length == 0
 
 - name: Find this checkout's branch
-  ansible.builtin.command: git -C "{{ playbook_dir }}" rev-parse --abbrev-ref HEAD
+  ansible.builtin.command: git -c safe.directory='*' -C "{{ playbook_dir }}" rev-parse --abbrev-ref HEAD
   register: gitops_branch  # noqa: command-instead-of-module
   changed_when: false
   when: homelab_repo_ref | length == 0
@@ -33,6 +34,13 @@
     cmd: "age-keygen -o {{ gitops_age_key_path }}"
     creates: "{{ gitops_age_key_path }}"
 
+- name: Keep the age key root-only
+  ansible.builtin.file:
+    path: "{{ gitops_age_key_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: Read the age public key
   ansible.builtin.command: "age-keygen -y {{ gitops_age_key_path }}"
   register: gitops_age_public
@@ -49,10 +57,29 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
     state: present
+    apply: true  # server_side_apply is ignored without it
     server_side_apply:
       field_manager: homelab-bootstrap
       force_conflicts: true
     definition: "{{ lookup('ansible.builtin.url', gitops_flux_install_url, split_lines=false) | from_yaml_all | select | list }}"
+
+# Creating Flux objects right after their CRDs can race API discovery.
+- name: Wait for the Flux CRDs to be established
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    name: "{{ item }}"
+    wait: true
+    wait_condition:
+      type: Established
+      status: "True"
+    wait_timeout: 120
+  loop:
+    - gitrepositories.source.toolkit.fluxcd.io
+    - helmrepositories.source.toolkit.fluxcd.io
+    - kustomizations.kustomize.toolkit.fluxcd.io
+    - helmreleases.helm.toolkit.fluxcd.io
 
 - name: Wait for the Flux controllers
   kubernetes.core.k8s_info:

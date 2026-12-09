@@ -36,7 +36,7 @@ Role-level tunables are in each role's `defaults/main.yml`.
 | `homelab_ssh_port` | `22` | |
 | `homelab_ssh_allow_v4` / `_v6` | RFC1918 + tailnet range / ULA + link-local | Sources allowed to reach SSH |
 | `homelab_tailnet_enabled` | `true` | Join the tailnet on the host |
-| `homelab_tailscale_operator_enabled` | `true` | Install the Tailscale operator credentials |
+| `homelab_tailscale_operator_enabled` | `true` | Install the Tailscale operator credentials. If you set it to `false`, also remove `platform/tailscale-operator` from `clusters/<name>/kustomization.yaml`, or Flux will wait for an operator that cannot start |
 | `homelab_tailscale_tags` | `[]` | Tags for the host node |
 
 ## Credentials (first run, environment variables)

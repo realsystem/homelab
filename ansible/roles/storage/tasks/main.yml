@@ -19,6 +19,14 @@
   register: storage_fast_part
   when: homelab_pool_fast not in preflight_pool_names
 
+# Second guard (preflight checks too): with any other table, "label: gpt" below
+# would rewrite the boot disk's partition table.
+- name: Assert the boot disk still has a GPT table
+  ansible.builtin.assert:
+    that: storage_boot_table.disk.table == 'gpt'
+    fail_msg: "Refusing to partition /dev/{{ preflight_boot_disk }}: table is {{ storage_boot_table.disk.table }}, not gpt."
+  when: homelab_pool_fast not in preflight_pool_names
+
 - name: Create the fast partition in the free space after the last partition
   community.general.parted:
     device: "/dev/{{ preflight_boot_disk }}"
@@ -44,11 +52,23 @@
   when: homelab_pool_fast not in preflight_pool_names
 
 # ---------------------------------------------------------------- safety
+# smartctl's exit code is a bit mask. Stop on bits 0-1 (could not read the disk) and
+# bit 3 (disk reports it is failing). Higher bits (old error-log entries and the like)
+# are common on used disks and only reported.
 - name: Check SMART health of the bulk disks before using them
   ansible.builtin.command: "smartctl -H {{ item }}"
   loop: "{{ preflight_bulk_ids }}"
+  register: storage_smart
   changed_when: false
+  failed_when: (storage_smart.rc % 4) != 0 or ((storage_smart.rc // 8) % 2) == 1
   when: homelab_pool_bulk not in preflight_pool_names
+
+- name: Report disks with SMART warnings
+  ansible.builtin.debug:
+    msg: "{{ item.item }}: smartctl exit code {{ item.rc }} (warnings in its logs; run smartctl -a to review)"
+  loop: "{{ storage_smart.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 - name: Erase old signatures on disks you approved for wiping
   ansible.builtin.command: "wipefs --all --force {{ item }}"
@@ -122,6 +142,20 @@
   changed_when: true
 
 # ---------------------------------------------------------------- snapshots, health
+- name: Make sure pools are imported and mounted at boot
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+  loop: [zfs-import-cache.service, zfs-mount.service, zfs.target]
+
+- name: Create the sanoid config directory
+  ansible.builtin.file:
+    path: /etc/sanoid
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Configure sanoid snapshot policy
   ansible.builtin.template:
     src: sanoid.conf.j2

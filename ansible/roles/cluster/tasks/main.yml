@@ -1,4 +1,17 @@
 ---
+# etcd snapshots and all volumes live on ZFS; never start k3s before the pools are mounted.
+- name: Order k3s after ZFS at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/k3s.service.d/10-homelab-zfs.conf
+    content: |
+      [Unit]
+      Wants=zfs.target
+      After=zfs.target zfs-mount.service
+      RequiresMountsFor={{ cluster_etcd_snapshot_dir }}
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Install k3s prerequisites
   ansible.builtin.include_role:
     name: k3s.orchestration.prereq

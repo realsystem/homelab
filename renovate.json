@@ -1,17 +1,22 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["flux", "helm-values", "ansible-galaxy", "custom.regex"],
+  "enabledManagers": ["flux", "ansible-galaxy", "custom.regex"],
   "customManagers": [
     {
       "customType": "regex",
-      "fileMatch": ["^ansible/inventory/group_vars/all/homelab\\.yml$"],
-      "matchStrings": [
-        "k3s_version: (?<currentValue>v[0-9.]+\\+k3s[0-9]+)",
-        "homelab_flux_version: (?<currentValue>v[0-9.]+)"
-      ],
+      "managerFilePatterns": ["/^ansible/inventory/group_vars/all/homelab\\.yml$/"],
+      "matchStrings": ["k3s_version: (?<currentValue>v\\S+)"],
       "datasourceTemplate": "github-releases",
-      "depNameTemplate": "k3s-io/k3s"
+      "depNameTemplate": "k3s-io/k3s",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\+k3s(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^ansible/inventory/group_vars/all/homelab\\.yml$/"],
+      "matchStrings": ["homelab_flux_version: (?<currentValue>v\\S+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "fluxcd/flux2"
     }
   ]
 }

@@ -78,15 +78,10 @@
           metadata:
             name: "{{ verify_namespace }}"
 
-    - name: Run a pod that writes to a new volume of each class
+    - name: Create a volume of each class and a pod that writes to it
       kubernetes.core.k8s:
         kubeconfig: "{{ homelab_kubeconfig }}"
         state: present
-        wait: true
-        wait_timeout: 300
-        wait_property:
-          property: status.phase
-          value: Succeeded
         definition:
           - apiVersion: v1
             kind: PersistentVolumeClaim
@@ -117,6 +112,28 @@
                   persistentVolumeClaim:
                     claimName: "pvc-{{ item }}"
       loop: [fast, bulk]
+
+    - name: Wait for each writer pod to finish
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        kind: Pod
+        namespace: "{{ verify_namespace }}"
+        name: "write-{{ item }}"
+      register: verify_writer
+      until: >-
+        verify_writer.resources | length > 0
+        and verify_writer.resources[0].status.phase | default('') in ['Succeeded', 'Failed']
+      retries: 60
+      delay: 5
+      loop: [fast, bulk]
+
+    - name: Assert each class could provision, mount and write
+      ansible.builtin.assert:
+        that: item.resources[0].status.phase == 'Succeeded'
+        fail_msg: "Writing to a {{ item.item }} volume failed. Run: kubectl -n {{ verify_namespace }} describe pod write-{{ item.item }}"
+      loop: "{{ verify_writer.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
   always:
     - name: Remove the throwaway namespace
