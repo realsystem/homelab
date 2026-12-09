@@ -1,0 +1,110 @@
+---
+# UPS monitoring with Network UPS Tools: clean shutdown on low battery, events to ntfy.
+# Placeholder until homelab_ups_enabled is true (you need a UPS with a USB data port).
+- name: Set up the UPS
+  when: homelab_ups_enabled | bool
+  block:
+    - name: Install NUT
+      ansible.builtin.apt:
+        name: [nut-server, nut-client]
+        state: present
+
+    - name: Generate the local monitor password, once
+      ansible.builtin.copy:
+        dest: "{{ power_password_path }}"
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+      no_log: true
+
+    - name: Read the monitor password
+      ansible.builtin.slurp:
+        src: "{{ power_password_path }}"
+      register: power_password
+      no_log: true
+
+    - name: Write the NUT configuration
+      ansible.builtin.copy:
+        dest: "/etc/nut/{{ item.name }}"
+        content: "{{ item.content }}"
+        owner: root
+        group: nut
+        mode: "0640"
+      loop:
+        - name: nut.conf
+          content: |
+            MODE=standalone
+        - name: ups.conf
+          content: |
+            [{{ power_ups_name }}]
+              driver = {{ homelab_ups_driver }}
+              port = {{ homelab_ups_port }}
+              desc = "homelab UPS"
+            {% for line in homelab_ups_extra %}
+              {{ line }}
+            {% endfor %}
+        - name: upsd.conf
+          content: |
+            LISTEN 127.0.0.1 3493
+        - name: upsd.users
+          content: |
+            [{{ power_monitor_user }}]
+              password = {{ power_password.content | b64decode | trim }}
+              upsmon primary
+        - name: upsmon.conf
+          content: |
+            MONITOR {{ power_ups_name }}@localhost 1 {{ power_monitor_user }} {{ power_password.content | b64decode | trim }} primary
+            MINSUPPLIES 1
+            SHUTDOWNCMD "/sbin/shutdown -h +0"
+            NOTIFYCMD /usr/local/sbin/homelab-ntfy
+            NOTIFYFLAG ONBATT SYSLOG+EXEC
+            NOTIFYFLAG ONLINE SYSLOG+EXEC
+            NOTIFYFLAG LOWBATT SYSLOG+EXEC
+            NOTIFYFLAG FSD SYSLOG+EXEC
+            NOTIFYFLAG COMMBAD SYSLOG+EXEC
+            NOTIFYFLAG COMMOK SYSLOG+EXEC
+            NOTIFYFLAG REPLBATT SYSLOG+EXEC
+            NOTIFYFLAG NOCOMM SYSLOG+EXEC
+            FINALDELAY 5
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+      notify: Restart nut
+
+    # upsmon runs NOTIFYCMD as user nut, which cannot read /etc/homelab.
+    - name: Give the UPS monitor its own copy of the ntfy target
+      ansible.builtin.copy:
+        src: "{{ homelab_state_dir }}/secrets/ntfy.env"
+        dest: /etc/nut/homelab-ntfy.env
+        remote_src: true
+        owner: root
+        group: nut
+        mode: "0640"
+
+    - name: Create the UPS monitor drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/nut-monitor.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Add the failure hook to the UPS monitor
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nut-monitor.service.d/90-homelab-notify.conf
+        content: |
+          [Unit]
+          OnFailure=homelab-notify@%n.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart nut
+
+    - name: Enable NUT
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [nut-server.service, nut-monitor.service]

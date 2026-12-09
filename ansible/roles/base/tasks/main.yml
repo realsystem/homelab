@@ -43,6 +43,136 @@
     force: false
   when: homelab_age_key_source | length > 0
 
+# copy does not create parent directories, and these do not all exist on a fresh install.
+- name: Create configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/journald.conf.d
+    - /etc/systemd/system.conf.d
+    - /etc/systemd/system/k3s.service.d
+    - /etc/smartmontools/run.d
+    - /var/lib/homelab
+
+# ------------------------------------------------------------- notifications
+- name: Store the ntfy target root-only
+  ansible.builtin.copy:
+    dest: "{{ base_secrets_dir }}/ntfy.env"
+    content: >-
+      NTFY_URL='{{ (homelab_ntfy_url | regex_replace('/+$', '') ~ '/' ~ homelab_ntfy_topic)
+      if (homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0) else '' }}'
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install the notifier and the smartd hook
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - { src: homelab-ntfy, dest: /usr/local/sbin/homelab-ntfy }
+    - { src: smartd-ntfy, dest: /etc/smartmontools/run.d/60homelab-ntfy }
+
+- name: Install the failure-notification unit (used via OnFailure=)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homelab-notify@.service
+    content: |
+      [Unit]
+      Description=Notify that %i failed
+
+      [Service]
+      Type=oneshot
+      Environment="HOMELAB_NTFY_TITLE=%H: %i failed"
+      ExecStart=/usr/local/sbin/homelab-ntfy "Unit %i failed. Check: journalctl -u %i -n 50"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+# ------------------------------------------------------------- disk health
+- name: Configure SMART monitoring, self-tests and temperature limits
+  ansible.builtin.copy:
+    dest: /etc/smartd.conf
+    content: |
+      # Managed by Ansible. All disks: health, attributes, error logs, scheduled self-tests,
+      # temperature warnings; problems go to ntfy through smartd-runner.
+      DEVICESCAN -a -o on -S on -n standby,q -s {{ homelab_smart_schedule }} -W 4,{{ homelab_smart_temp_warn }},{{ homelab_smart_temp_crit }} -m root -M exec /usr/share/smartmontools/smartd-runner
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart smartd
+
+# ------------------------------------------------------------- hardware watchdog
+- name: Load the hardware watchdog driver now and at boot
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop: "{{ base_watchdog_modules }}"
+  register: base_wdt_load
+  failed_when: false
+
+- name: Look for a watchdog device
+  ansible.builtin.stat:
+    path: /dev/watchdog0
+  register: base_wdt
+
+- name: Let systemd reboot a hung kernel through the hardware watchdog
+  ansible.builtin.copy:
+    dest: /etc/systemd/system.conf.d/90-homelab-watchdog.conf
+    content: |
+      [Manager]
+      RuntimeWatchdogSec={{ homelab_hw_watchdog_sec }}
+      RebootWatchdogSec=10min
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_wdt.stat.exists
+  notify: Reexec systemd
+
+- name: Warn when no hardware watchdog was found
+  ansible.builtin.debug:
+    msg: >-
+      No /dev/watchdog0: a hung kernel will not reboot itself. Check the BIOS for the
+      watchdog setting, or set base_watchdog_modules (for example [ipmi_watchdog]).
+  when: not base_wdt.stat.exists
+
+# ------------------------------------------------------------- power restore (BMC)
+- name: Load the IPMI drivers
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop: "{{ base_ipmi_modules }}"
+  failed_when: false
+
+- name: Look for an IPMI device
+  ansible.builtin.stat:
+    path: /dev/ipmi0
+  register: base_ipmi
+
+- name: Read the power restore policy
+  ansible.builtin.command: ipmitool chassis status
+  register: base_chassis
+  changed_when: false
+  failed_when: false
+  when: base_ipmi.stat.exists and homelab_power_restore_always_on | bool
+
+- name: Power back on automatically after a power cut
+  ansible.builtin.command: ipmitool chassis policy always-on
+  changed_when: true
+  when:
+    - base_ipmi.stat.exists and homelab_power_restore_always_on | bool
+    - base_chassis.rc | default(1) == 0
+    - base_chassis.stdout is not search('Power Restore Policy\s*:\s*always-on')
+
 - name: Load the ZFS kernel module now and at boot
   community.general.modprobe:
     name: zfs

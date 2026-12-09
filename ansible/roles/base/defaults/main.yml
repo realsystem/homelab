@@ -13,9 +13,15 @@ base_packages:
   - rsync
   - wireguard-tools
   - unattended-upgrades
+  - restic
+  - ipmitool
   - python3-kubernetes
   - python3-yaml
 base_reboot_time: "04:00"
+# Ubuntu blacklists watchdog drivers from auto-loading; load the board's one explicitly.
+# iTCO_wdt is the Intel chipset watchdog (most Intel server boards); ipmi_watchdog uses the BMC.
+base_watchdog_modules: [iTCO_wdt]
+base_ipmi_modules: [ipmi_si, ipmi_devintf]
 base_secrets_dir: "{{ homelab_state_dir }}/secrets"
 base_journal_max_use: 500M
 base_sysctl:

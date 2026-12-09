@@ -1,0 +1,7 @@
+---
+- name: Restart nut
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: [nut-driver-enumerator.service, nut-server.service, nut-monitor.service]

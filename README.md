@@ -27,6 +27,9 @@ The `TS_*` variables are needed only with `homelab_exposure: tailscale`. If the
 HDDs hold old data, preflight stops and tells you; add `HOMELAB_ALLOW_WIPE=yes`
 only if you intend to erase them. Keep a copy of `instance.yml` next to your age key.
 
+The deploy summary lists what is still off: watchdog, alerts, UPS and off-site backup
+stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWARE.md).
+
 | Command | Does |
 |---|---|
 | `./deploy check` | read-only preflight |
@@ -37,6 +40,7 @@ only if you intend to erase them. Keep a copy of `instance.yml` next to your age
 ## Docs
 
 - [Design](docs/DESIGN.md), [Automation](docs/AUTOMATION.md), [Config reference](docs/CONFIG.md), [Runbooks](docs/RUNBOOKS.md)
+- [Hardware to buy](docs/HARDWARE.md): UPS, NVMe with power-loss protection, off-site box, spare disk
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
 - [Decision records](docs/adr/)
 

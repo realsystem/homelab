@@ -220,6 +220,41 @@
     success_msg: "TCP listeners on all addresses outside the allow list: {{ verify_unexpected }} (the host firewall still blocks them)"
     fail_msg: "Unexpected TCP listeners on all addresses: {{ verify_unexpected }}"
 
+- name: Read the UPS status
+  ansible.builtin.command: "upsc ups@localhost ups.status"
+  register: verify_ups
+  changed_when: false
+  failed_when: verify_ups.rc != 0 or verify_ups.stdout is not search('\b(OL|OB)\b')
+  when: homelab_ups_enabled | bool
+
+# The wildcard record lives on your router or local DNS, outside this automation.
+- name: Check the LAN wildcard name resolves to the Gateway
+  ansible.builtin.command: "getent hosts probe.{{ homelab_lan_domain }}"
+  register: verify_dns
+  changed_when: false
+  failed_when: false
+  when: homelab_lan_domain | length > 0
+
+- name: Report a missing wildcard DNS record
+  ansible.builtin.debug:
+    msg: >-
+      *.{{ homelab_lan_domain }} does not resolve to {{ homelab_lan_gateway_ip }} from this host.
+      Add a wildcard DNS record on your router or local DNS (docs/RUNBOOKS.md, "LAN names").
+  when:
+    - homelab_lan_domain | length > 0
+    - verify_dns.stdout is not search(homelab_lan_gateway_ip | regex_escape)
+
+# --resolve sends the right SNI name without depending on DNS; 404 = TLS works, no route.
+- name: Check the LAN Gateway serves HTTPS
+  ansible.builtin.command: >-
+    curl -sk -o /dev/null -w '%{http_code}' -m 10
+    --resolve probe.{{ homelab_lan_domain }}:443:{{ homelab_lan_gateway_ip }}
+    https://probe.{{ homelab_lan_domain }}/
+  register: verify_https  # noqa: command-instead-of-module (uri cannot set SNI apart from the address)
+  changed_when: false
+  failed_when: verify_https.stdout not in ['200', '404']
+  when: homelab_lan_domain | length > 0
+
 - name: Check whether a reboot is pending
   ansible.builtin.stat:
     path: /run/reboot-required

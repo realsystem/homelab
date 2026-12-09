@@ -1,0 +1,7 @@
+---
+# Who wins when memory runs short: platform > ingest > ordinary apps > batch.
+# Pods without a class get priority 0 (ordinary).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - classes.yaml

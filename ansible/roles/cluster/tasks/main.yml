@@ -1,6 +1,15 @@
 ---
+- name: Create the k3s config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [/etc/systemd/system/k3s.service.d, /etc/rancher/k3s]
+
 # etcd snapshots and all volumes live on ZFS; never start k3s before the pools are mounted.
-- name: Order k3s after ZFS at boot
+- name: Order k3s after ZFS at boot, and notify if k3s fails
   ansible.builtin.copy:
     dest: /etc/systemd/system/k3s.service.d/10-homelab-zfs.conf
     content: |
@@ -8,9 +17,27 @@
       Wants=zfs.target
       After=zfs.target zfs-mount.service
       RequiresMountsFor={{ cluster_etcd_snapshot_dir }}
+      OnFailure=homelab-notify@%n.service
     owner: root
     group: root
     mode: "0644"
+
+# Pull-through mirrors and credentials (placeholder until configured).
+- name: Configure container registry mirrors
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/registries.yaml
+    content: "{{ {'mirrors': homelab_registry_mirrors, 'configs': homelab_registry_configs} | to_nice_yaml(indent=2) }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: (homelab_registry_mirrors | length > 0) or (homelab_registry_configs | length > 0)
+  no_log: true
+
+- name: Remove the registry config when none is configured
+  ansible.builtin.file:
+    path: /etc/rancher/k3s/registries.yaml
+    state: absent
+  when: (homelab_registry_mirrors | length == 0) and (homelab_registry_configs | length == 0)
 
 - name: Install k3s prerequisites
   ansible.builtin.include_role:
@@ -40,6 +67,19 @@
       status: "True"
     wait_timeout: 300
   register: cluster_nodes
+
+# The schedule only runs every few hours; take one now so freshness checks and
+# restores have something from day one.
+- name: Look for an etcd snapshot
+  ansible.builtin.find:
+    paths: "{{ cluster_etcd_snapshot_dir }}"
+    patterns: "etcd-snapshot-*"
+  register: cluster_etcd_snapshots
+
+- name: Take a first etcd snapshot
+  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save --dir {{ cluster_etcd_snapshot_dir }}"
+  changed_when: true
+  when: cluster_etcd_snapshots.matched == 0
 
 - name: Give the admin user a kubeconfig
   when: homelab_admin_user != 'root'

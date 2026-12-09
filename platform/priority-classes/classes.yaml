@@ -1,0 +1,24 @@
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-platform
+value: 100000000
+preemptionPolicy: PreemptLowerPriority
+description: Platform services (gateway, certificates, storage driver).
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-ingest
+value: 10000000
+preemptionPolicy: PreemptLowerPriority
+description: Data ingest that must keep accepting writes (telemetry sink, vmauth).
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-batch
+value: -100
+preemptionPolicy: Never
+description: Batch and best-effort work; evicted first, never preempts others.

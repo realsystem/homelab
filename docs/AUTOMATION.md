@@ -221,15 +221,18 @@ utility is added only with an ADR saying why.
 | Item | State |
 |---|---|
 | `deploy` shim, `ansible.cfg`, pinned collections, instance file loading | written; shellcheck clean |
-| Roles: preflight, base, storage, network, cluster, gitops, protect, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
-| Disk planning and safety checks | exercised against simulated hardware: pass and each failure path |
-| Age key checks (missing, invalid, would replace a different key) | exercised with test key files |
-| Firewall template (all three exposure modes) | renders; passes `nft -c` |
-| WireGuard netplan template | renders to valid YAML; not applied anywhere |
-| Flux layers, MetalLB, Envoy Gateway, exposure components, quotas | written; YAML structure checked here; `kustomize build` and schema validation run in CI only |
-| ZFS, partitioning, k3s, Flux, Tailscale, WireGuard, MetalLB, Gateway, syncoid | **not run**: need the real machine |
-| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented yet (runbooks written) |
+| Roles: preflight, base, power, storage, network, cluster, gitops, protect, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
+| Disk planning, age key checks, firewall for all modes | exercised against simulated inputs; `nft -c` passes |
+| systemd units (backups, heartbeat, notify) | rendered; `systemd-analyze verify` passes |
+| Flux layers (all variants) and components | rendered and schema-validated in CI |
+| **End-to-end in CI (k3d)**: Flux applies the real layers from the PR commit; HTTPS through the Gateway with the internal CA, HTTP redirect, fixed Gateway IP via MetalLB, private pool assignment, network policy blocking, priority classes | CI job `e2e` |
+| ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic | **not run**: need the real machine (host-layer VM test is a placeholder below) |
+| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented (runbooks written) |
 | Telemetry module and its acceptance tests | not implemented yet |
+
+**Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
+cloud image under QEMU/KVM with four extra virtual disks and runs `./deploy` against it.
+Blocked on: a runner with KVM and time budget (about 30 min per run).
 
 ## 13. Open items
 

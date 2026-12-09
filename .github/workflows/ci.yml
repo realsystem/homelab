@@ -44,6 +44,7 @@ jobs:
           HOMELAB_LAN_POOL: 192.0.2.240-192.0.2.249
           HOMELAB_LAN_GATEWAY_IP: 192.0.2.240
           HOMELAB_PRIVATE_POOL: 198.51.100.224/28
+          HOMELAB_LAN_DOMAIN: lab.example.org
         run: |
           set -euo pipefail
           for d in clusters/* $(find platform -name kustomization.yaml -not -path '*/components/*' -exec dirname {} \;); do
@@ -70,6 +71,128 @@ jobs:
             esac
             echo "$mode ok"
           done
+
+  # Real cluster, real Flux, the PR's own commit. Everything except the ZFS driver and
+  # the host layer (Ansible), which need real disks.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      K3S_IMAGE: rancher/k3s:v1.36.7-k3s1
+      K3D_VERSION: v5.8.3
+      DOMAIN: e2e.home.arpa
+      PRIVATE_POOL: 10.200.0.0/28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: fluxcd/flux2/action@23dcfe98fe672acdf44ecd9c60cbac41b57f5de8  # v2.10.1
+        with:
+          version: 2.10.1
+      - name: Install k3d and age
+        run: |
+          sudo curl -sSfL -o /usr/local/bin/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
+          sudo chmod +x /usr/local/bin/k3d
+          sudo apt-get install -y -qq age
+      - name: Create a k3s cluster like the host (no servicelb, no Traefik)
+        run: |
+          k3d cluster create e2e --image "$K3S_IMAGE" --wait \
+            --k3s-arg '--disable=traefik@server:0' --k3s-arg '--disable=servicelb@server:0'
+          kubectl wait node --all --for=condition=Ready --timeout=180s
+      - name: Pick LAN addresses on the k3d Docker network
+        run: |
+          subnet=$(docker network inspect k3d-e2e -f '{{(index .IPAM.Config 0).Subnet}}')
+          prefix=$(echo "$subnet" | cut -d. -f1-2)
+          echo "LAN_POOL=${prefix}.255.200-${prefix}.255.210" >> "$GITHUB_ENV"
+          echo "GATEWAY_IP=${prefix}.255.200" >> "$GITHUB_ENV"
+      - name: Install Flux and the bootstrap objects (what the gitops role creates)
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          flux install
+          age-keygen -o /tmp/age.key 2>/dev/null
+          kubectl -n flux-system create secret generic sops-age --from-file=age.agekey=/tmp/age.key
+          kubectl -n flux-system create secret generic ntfy-address --from-literal=address=http://127.0.0.1:9/ci
+          kubectl -n flux-system create configmap homelab-vars \
+            --from-literal=HOMELAB_POOL_FAST=fast --from-literal=HOMELAB_POOL_BULK=bulk \
+            --from-literal=HOMELAB_EXPOSURE=wireguard --from-literal=HOMELAB_PRIVATE_POOL="$PRIVATE_POOL" \
+            --from-literal=HOMELAB_LAN=https --from-literal=HOMELAB_GATEWAY=enabled \
+            --from-literal=HOMELAB_CERT_MANAGER=enabled --from-literal=HOMELAB_ALERTS=enabled \
+            --from-literal=HOMELAB_LAN_DOMAIN="$DOMAIN" --from-literal=HOMELAB_LAN_POOL="$LAN_POOL" \
+            --from-literal=HOMELAB_LAN_GATEWAY_IP="$GATEWAY_IP"
+          cat <<EOF | kubectl apply -f -
+          apiVersion: source.toolkit.fluxcd.io/v1
+          kind: GitRepository
+          metadata: {name: homelab, namespace: flux-system}
+          spec:
+            interval: 1h
+            url: https://github.com/${{ github.repository }}
+            ref: {branch: "${BRANCH}", commit: "${COMMIT}"}
+          ---
+          apiVersion: kustomize.toolkit.fluxcd.io/v1
+          kind: Kustomization
+          metadata: {name: homelab, namespace: flux-system}
+          spec:
+            interval: 10m
+            retryInterval: 30s
+            timeout: 25m
+            path: ./tests/e2e/cluster
+            prune: true
+            wait: true
+            sourceRef: {kind: GitRepository, name: homelab}
+            decryption: {provider: sops, secretRef: {name: sops-age}}
+            postBuild:
+              substituteFrom: [{kind: ConfigMap, name: homelab-vars}]
+          EOF
+      - name: Wait until every platform layer is Ready
+        run: kubectl -n flux-system wait kustomization/homelab --for=condition=Ready --timeout=25m
+      - name: Deploy the test app
+        run: |
+          kubectl apply -k tests/e2e/app
+          kubectl -n e2e-app rollout status deploy/app --timeout=180s
+      - name: Gateway has the fixed LAN address
+        run: |
+          for i in $(seq 1 30); do
+            ip=$(kubectl -n envoy-gateway-system get gateway lan -o jsonpath='{.status.addresses[0].value}')
+            [ "$ip" = "$GATEWAY_IP" ] && echo "gateway at $ip" && exit 0; sleep 5
+          done
+          echo "gateway address: '$ip', expected $GATEWAY_IP"; exit 1
+      - name: HTTPS through the Gateway, trusted by the internal CA; HTTP redirects
+        run: |
+          set -euo pipefail
+          kubectl -n cert-manager get secret homelab-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/ca.crt
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --cacert /tmp/ca.crt \
+              --resolve "app.$DOMAIN:443:$GATEWAY_IP" "https://app.$DOMAIN/hostname" || true)
+            [ "$code" = "200" ] && break; sleep 5
+          done
+          test "$code" = "200" || { echo "https status $code"; exit 1; }
+          echo "app answered: $(cat /tmp/body)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' --resolve "app.$DOMAIN:80:$GATEWAY_IP" "http://app.$DOMAIN/")" = "301"
+      - name: Private Service got an address from the WireGuard pool
+        run: |
+          for i in $(seq 1 24); do
+            ip=$(kubectl -n e2e-app get svc app-private -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+            case "$ip" in 10.200.0.0) echo "got the network address .0"; exit 1 ;; 10.200.0.*) echo "private address $ip"; exit 0 ;; esac; sleep 5
+          done
+          echo "private address: '$ip'"; exit 1
+      - name: Network policy blocks other namespaces
+        run: |
+          kubectl create namespace e2e-outside
+          kubectl -n e2e-outside run probe --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.53 \
+            --command -- /agnhost connect app.e2e-app.svc.cluster.local:8080 --timeout=5s
+          kubectl -n e2e-outside wait pod/probe --for=jsonpath='{.status.phase}'=Failed --timeout=90s
+      - name: Priority classes exist
+        run: kubectl get priorityclass homelab-platform homelab-ingest homelab-batch
+      - name: Show state on failure
+        if: failure()
+        run: |
+          flux get all -A || true
+          kubectl get pods -A -o wide || true
+          kubectl get gateway,httproute -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+          kubectl -n flux-system logs deploy/kustomize-controller --tail=80 || true
+          kubectl -n flux-system logs deploy/helm-controller --tail=80 || true
 
   secrets:
     runs-on: ubuntu-latest

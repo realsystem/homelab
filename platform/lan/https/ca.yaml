@@ -1,0 +1,52 @@
+---
+# Internal certificate authority. Its root certificate (secret homelab-root-ca in
+# namespace cert-manager) must be trusted by your devices: docs/RUNBOOKS.md.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: homelab-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: homelab-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: homelab root CA
+  secretName: homelab-root-ca
+  duration: 87600h    # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: homelab-selfsigned
+    kind: ClusterIssuer
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: homelab-ca
+spec:
+  ca:
+    secretName: homelab-root-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: lan-wildcard
+  namespace: envoy-gateway-system
+spec:
+  secretName: lan-wildcard
+  dnsNames:
+    - "${HOMELAB_LAN_DOMAIN}"
+    - "*.${HOMELAB_LAN_DOMAIN}"
+  duration: 2160h     # 90 days, renewed automatically
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: homelab-ca
+    kind: ClusterIssuer

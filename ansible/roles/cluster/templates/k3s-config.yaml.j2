@@ -13,3 +13,12 @@ etcd-snapshot-schedule-cron: "{{ cluster_etcd_snapshot_cron }}"
 etcd-snapshot-retention: {{ cluster_etcd_snapshot_retention }}
 kube-proxy-arg:
   - nodeport-addresses=primary
+kubelet-arg:
+  # Keep memory for the OS, k3s and the ZFS cache (which the kubelet counts as used),
+  # so a leaking pod is evicted before the node runs out of memory.
+  - system-reserved=cpu=500m,memory={{ (homelab_system_reserved_gib | int) + (homelab_arc_max_gib | int) }}Gi
+  - kube-reserved=cpu=500m,memory={{ homelab_kube_reserved_gib }}Gi
+  - eviction-hard=memory.available<{{ homelab_eviction_memory }},nodefs.available<10%,imagefs.available<10%
+  # Stop pods cleanly when the host shuts down (UPS, patch reboots).
+  - shutdown-grace-period={{ homelab_shutdown_grace }}
+  - shutdown-grace-period-critical-pods=20s
