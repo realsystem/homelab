@@ -1,0 +1,17 @@
+---
+# PLACEHOLDER until you run an identity provider (for example Pocket ID or Authentik,
+# deployed as an app). Puts OIDC login in front of an app's HTTPRoute at the LAN
+# Gateway, so the app itself needs no login.
+#
+# Use in an app's kustomization:
+#   components: [<path>/platform/components/sso-oidc]
+# and give the app's Flux Kustomization these substitution values (postBuild.substitute):
+#   SSO_ROUTE:     name of the app's HTTPRoute
+#   SSO_HOST:      app host name, e.g. grafana.<your LAN domain>
+#   OIDC_ISSUER:   issuer URL of your identity provider
+#   OIDC_CLIENT_ID
+# plus a SOPS-encrypted Secret "oidc-client" in the app namespace with key client-secret.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - securitypolicy.yaml

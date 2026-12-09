@@ -1,0 +1,8 @@
+---
+# Shared by the http and https LAN modes: the MetalLB pool and the Gateway class
+# whose Envoy Service takes the fixed LAN address.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - pool.yaml
+  - class.yaml

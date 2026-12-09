@@ -1,0 +1,4 @@
+---
+power_ups_name: ups
+power_monitor_user: upsmon
+power_password_path: "{{ homelab_state_dir }}/secrets/nut-upsmon.pass"

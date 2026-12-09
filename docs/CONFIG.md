@@ -57,8 +57,10 @@ overlay includes `platform/components/expose-private/<mode>`.
 | `homelab_lan_enabled` | `false` | MetalLB layer-2 pool plus one shared Envoy Gateway |
 | `homelab_lan_pool` | empty | Free LAN range outside your router's DHCP range, e.g. `a.b.c.240-a.b.c.249` |
 | `homelab_lan_gateway_ip` | empty | Address of the shared Gateway, from that pool |
+| `homelab_lan_domain` | empty | Set it (e.g. `lab.home.arpa`) to serve HTTPS for `*.<domain>` from an internal CA; needs a wildcard DNS record (RUNBOOKS.md) |
 
-Apps attach an HTTPRoute to Gateway `lan` in namespace `envoy-gateway-system`.
+Apps attach an HTTPRoute to Gateway `lan` in namespace `envoy-gateway-system`
+(with a domain: `sectionName: https`; plain HTTP redirects to HTTPS).
 The pool does not auto-assign: a Service gets a LAN address only by asking for
 pool `lan` (annotation `metallb.io/address-pool: lan`).
 
@@ -69,13 +71,63 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_ssh_port` | `22` | |
 | `homelab_ssh_allow_v4` / `_v6` | RFC1918 + tailnet range / ULA + link-local | Sources allowed to reach SSH |
 
-## Watchdog (ADR 0012)
+## Watchdog and alerts (ADR 0012, 0013)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `homelab_heartbeat_url` | empty (off) | Push URL on ANOTHER device (e.g. a self-hosted Uptime Kuma push monitor); pinged only while the cluster API is ready and all pools are healthy |
+| `homelab_heartbeat_url` | empty (off) | Push URL on ANOTHER device (e.g. a self-hosted Uptime Kuma push monitor); pinged only while the cluster API is ready, all pools are healthy and every backup is fresh |
 | `homelab_heartbeat_interval` | `5min` | |
-| `homelab_ntfy_url` / `homelab_ntfy_topic` | empty (off) | ntfy server for ZFS events (degraded pool, resilver, scrub errors) |
+| `homelab_ntfy_url` / `homelab_ntfy_topic` | empty (off) | ntfy server for failed units (backups, k3s, sanoid), SMART, UPS, ZFS events and Flux errors |
+| `homelab_freshness_replication_min` | `180` | Heartbeat withheld if the last replication is older (minutes) |
+| `homelab_freshness_host_backup_min` | `1560` | Same, host-config backup |
+| `homelab_freshness_etcd_min` | `480` | Same, newest etcd snapshot |
+| `homelab_freshness_offsite_min` | `1560` | Same, off-site backup (when enabled) |
+
+## Host resilience (ADR 0015)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_hw_watchdog_sec` | `30s` | Hung kernel is rebooted by the board watchdog (if `/dev/watchdog0` exists) |
+| `homelab_power_restore_always_on` | `true` | BMC powers the box on after a power cut |
+| `homelab_smart_schedule` | short daily 02:00, long Sat 03:00 | smartd self-test schedule |
+| `homelab_smart_temp_warn` / `_crit` | `45` / `55` | Disk temperature alerts (C) |
+| `homelab_ups_enabled` | `false` | NUT: clean shutdown on low battery, events to ntfy (PLACEHOLDER until you have a UPS) |
+| `homelab_ups_driver` / `homelab_ups_port` | `usbhid-ups` / `auto` | Most USB UPSes |
+| `homelab_ups_extra` | `[]` | Extra `ups.conf` lines |
+| `homelab_system_reserved_gib` | `2` | Memory kept for the OS; the ARC cap is added on top |
+| `homelab_kube_reserved_gib` | `1` | Memory kept for k3s |
+| `homelab_eviction_memory` | `1Gi` | Pods are evicted below this much free memory |
+| `homelab_shutdown_grace` | `60s` | Time pods get to stop when the host shuts down |
+
+## Off-site backup (ADR 0015, PLACEHOLDER until you have a target)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_offsite_enabled` | `false` | Daily restic backup plus a weekly read-back check |
+| `homelab_offsite_repository` | empty | e.g. `rest:http://<host>:8000/homelab` (use `rest-server --append-only`) or `sftp:user@host:/path` |
+| `homelab_offsite_password` | empty | At least 16 characters, no single quotes. Keep a copy with your age key |
+| `homelab_offsite_env` | `{}` | Extra environment, e.g. S3 credentials |
+| `homelab_offsite_paths` | `/bulk/backups`, `/bulk/archive` | What is sent |
+| `homelab_offsite_calendar` | `*-*-* 01:30` | When |
+| `homelab_offsite_keep` | 7 daily, 5 weekly, 12 monthly | restic retention |
+
+## Container registries (PLACEHOLDER)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_registry_mirrors` | `{}` | k3s `registries.yaml` mirrors (pull-through cache) |
+| `homelab_registry_configs` | `{}` | Registry credentials, e.g. a Docker Hub token to avoid rate limits |
+
+## Platform components for apps
+
+| Component | Use |
+|---|---|
+| `platform/components/tenant-baseline` | Pod Security baseline, default-deny ingress with allows for same namespace, the Gateway and Tailscale |
+| `platform/components/tenant-quota` | ResourceQuota and LimitRange defaults |
+| `platform/components/expose-private/<mode>` | Expose Services labelled `homelab.io/expose=private` |
+| `platform/components/sso-oidc` | OIDC login at the Gateway (PLACEHOLDER until an identity provider exists) |
+
+Priority classes for pods: `homelab-platform`, `homelab-ingest`, `homelab-batch`.
 
 ## First-run inputs (environment variables)
 

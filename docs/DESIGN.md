@@ -170,6 +170,9 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Secrets server | SOPS now; OpenBao optional later; not HashiCorp Vault | 0010 |
 | Instance values | `/etc/homelab/instance.yml` on the host, outside Git | 0011 |
 | Recovery and watchdog | replication, host backup, external heartbeat | 0012 |
+| Alerts and freshness | OnFailure to ntfy, stamps, heartbeat withheld when stale | 0013 |
+| LAN names, HTTPS, SSO | wildcard DNS, internal CA, OIDC at the Gateway | 0014 |
+| Host resilience | memory reservations, priorities, watchdog, UPS, off-site | 0015 |
 
 ## 8. Repository layout
 

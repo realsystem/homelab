@@ -1,8 +1,10 @@
 ---
 # Copy to /etc/homelab/instance.yml on the server (root-only, 0600) and edit.
 # ./deploy loads it automatically. It stays out of Git and is backed up to the bulk pool.
+# Keep a copy next to your age key on another machine.
 #   sudo install -d -m 0700 /etc/homelab
 #   sudo install -m 0600 docs/instance.example.yml /etc/homelab/instance.yml
+# Lines marked PLACEHOLDER stay commented out until you have the thing they need.
 
 # How private services (telemetry ingest) are reached: tailscale | wireguard | none
 homelab_exposure: tailscale
@@ -11,6 +13,9 @@ homelab_exposure: tailscale
 homelab_lan_enabled: true
 homelab_lan_pool: 192.168.1.240-192.168.1.249     # free range, outside your router's DHCP range
 homelab_lan_gateway_ip: 192.168.1.240
+# HTTPS for *.<domain> with an internal CA. Needs a wildcard DNS record on your router
+# (docs/RUNBOOKS.md, "LAN names") and the CA trusted on your devices.
+homelab_lan_domain: lab.home.arpa
 
 # Only for homelab_exposure: wireguard
 # homelab_wg_peers:
@@ -19,7 +24,20 @@ homelab_lan_gateway_ip: 192.168.1.240
 #     allowed_ips: [10.99.0.11/32]
 #     keepalive: 25
 
-# Watchdog targets on ANOTHER device (leave empty to disable)
+# PLACEHOLDER: watchdog and alerts, on ANOTHER device (docs/HARDWARE.md item 4)
 # homelab_heartbeat_url: http://<other-device>:3001/api/push/<token>
 # homelab_ntfy_url: http://<other-device>:8080
 # homelab_ntfy_topic: homelab
+
+# PLACEHOLDER: UPS (docs/HARDWARE.md item 1)
+# homelab_ups_enabled: true
+
+# PLACEHOLDER: off-site backup (docs/HARDWARE.md item 4)
+# homelab_offsite_enabled: true
+# homelab_offsite_repository: rest:http://<offsite-box>:8000/homelab
+# homelab_offsite_password: "<long random password; keep a copy with your age key>"
+
+# PLACEHOLDER: registry mirror / Docker Hub login (avoids pull rate limits)
+# homelab_registry_configs:
+#   registry-1.docker.io:
+#     auth: {username: "<user>", password: "<access token>"}

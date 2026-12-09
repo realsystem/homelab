@@ -10,3 +10,16 @@
   ansible.builtin.systemd:
     name: systemd-journald
     state: restarted
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Reexec systemd
+  ansible.builtin.systemd:
+    daemon_reexec: true
+
+- name: Restart smartd
+  ansible.builtin.systemd:
+    name: smartmontools
+    state: restarted

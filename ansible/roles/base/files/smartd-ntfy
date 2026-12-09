@@ -1,0 +1,3 @@
+#!/bin/sh
+# Called by Ubuntu's smartd-runner with the warning text in the file named by $1.
+exec /usr/local/sbin/homelab-ntfy < "$1"

@@ -1,0 +1,7 @@
+---
+# Flux reconciliation errors to ntfy. The address comes from Secret ntfy-address,
+# written by the bootstrap from homelab_ntfy_url / homelab_ntfy_topic.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - alerts.yaml

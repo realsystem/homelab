@@ -8,3 +8,9 @@ protect_host_paths:
 protect_host_backup_dir: "/{{ homelab_pool_bulk }}/backups/host"
 protect_host_backup_calendar: daily
 protect_replica_target: "{{ homelab_pool_bulk }}/replica/{{ homelab_pool_fast }}-k8s"
+protect_stamp_dir: /var/lib/homelab
+# Existing units that should notify when they fail.
+protect_onfailure_units:
+  - sanoid.service
+  - zfs-zed.service
+  - smartmontools.service

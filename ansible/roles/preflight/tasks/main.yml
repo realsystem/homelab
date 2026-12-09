@@ -111,6 +111,29 @@
       homelab_lan_gateway_ip (one address from it) in /etc/homelab/instance.yml.
   when: homelab_lan_enabled | bool
 
+- name: Assert the LAN domain is a plain DNS name
+  ansible.builtin.assert:
+    that:
+      - homelab_lan_domain is match('^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
+      - homelab_lan_enabled | bool
+    fail_msg: >-
+      homelab_lan_domain must be a lowercase DNS name like lab.home.arpa, and needs
+      homelab_lan_enabled: true.
+  when: homelab_lan_domain | length > 0
+
+- name: Assert off-site backup settings
+  ansible.builtin.assert:
+    that:
+      - homelab_offsite_repository | length > 0
+      - homelab_offsite_password | length >= 16
+      - "\"'\" not in homelab_offsite_password and \"'\" not in homelab_offsite_repository"
+      - homelab_offsite_env.values() | map('string') | select('search', "'") | list | length == 0
+    fail_msg: >-
+      homelab_offsite_enabled is true: set homelab_offsite_repository and a
+      homelab_offsite_password of at least 16 characters (no single quotes) in
+      /etc/homelab/instance.yml, and keep a copy of the password with your age key.
+  when: homelab_offsite_enabled | bool
+
 # ------------------------------------------------------------- age key (bring your own)
 - name: Look for an installed age key
   ansible.builtin.stat:

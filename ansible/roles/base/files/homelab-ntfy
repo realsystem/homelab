@@ -1,0 +1,16 @@
+#!/bin/sh
+# Send one notification to the configured ntfy topic; a silent no-op when none is set.
+# Used by systemd OnFailure, smartd and NUT. Usage: homelab-ntfy [message...]
+# (reads the message from stdin when no arguments are given).
+# NUT runs this as user "nut", which reads the group-readable copy in /etc/nut.
+set -eu
+for conf in /etc/homelab/secrets/ntfy.env /etc/nut/homelab-ntfy.env; do
+  # shellcheck source=/dev/null
+  if [ -r "$conf" ]; then . "$conf"; break; fi
+done
+[ -n "${NTFY_URL:-}" ] || exit 0
+title="${HOMELAB_NTFY_TITLE:-$(hostname): ${NOTIFYTYPE:-${SMARTD_FAILTYPE:-alert}}}"
+if [ "$#" -gt 0 ]; then msg="$*"; else msg="$(cat)"; fi
+exec curl -fsS -m 15 --retry 3 -o /dev/null \
+  -H "Title: $title" -H "Priority: high" -H "Tags: warning" \
+  --data-binary "$msg" "$NTFY_URL"

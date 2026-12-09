@@ -1,5 +1,30 @@
 # Platform layers, applied in dependency order. ${...} values come from the
-# homelab-vars ConfigMap the bootstrap writes from host settings.
+# homelab-vars ConfigMap the bootstrap writes from host settings; they pick which
+# variant of a layer is applied (disabled variants are empty).
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: priority-classes
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/priority-classes
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-vars
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -78,6 +103,32 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: cert-manager
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/cert-manager/${HOMELAB_CERT_MANAGER}
+  dependsOn:
+    - name: priority-classes
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: gateway
   namespace: flux-system
 spec:
@@ -86,7 +137,7 @@ spec:
   timeout: 15m
   prune: true
   wait: true
-  path: ./platform/gateway/${HOMELAB_LAN}
+  path: ./platform/gateway/${HOMELAB_GATEWAY}
   sourceRef:
     kind: GitRepository
     name: homelab
@@ -112,8 +163,10 @@ spec:
   wait: true
   path: ./platform/lan/${HOMELAB_LAN}
   dependsOn:
+    - name: priority-classes
     - name: metallb
     - name: gateway
+    - name: cert-manager
   sourceRef:
     kind: GitRepository
     name: homelab
@@ -140,6 +193,30 @@ spec:
   path: ./platform/exposure/${HOMELAB_EXPOSURE}
   dependsOn:
     - name: metallb
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: alerts
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/alerts/${HOMELAB_ALERTS}
   sourceRef:
     kind: GitRepository
     name: homelab

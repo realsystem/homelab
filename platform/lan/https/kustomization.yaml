@@ -1,0 +1,9 @@
+---
+# HTTPS for *.<domain> with a certificate from the internal CA; HTTP redirects to HTTPS.
+# Apps attach HTTPRoutes to Gateway "lan" with sectionName: https.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../common
+  - ca.yaml
+  - gateway.yaml

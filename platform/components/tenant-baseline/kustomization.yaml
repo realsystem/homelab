@@ -1,0 +1,25 @@
+---
+# Security baseline for an app namespace. Include it in the app's kustomization
+# (with a Namespace object in the same kustomization so the labels apply).
+#   - Pod Security: "baseline" enforced, "restricted" reported as warnings.
+#   - NetworkPolicy: ingress denied by default; allowed from the same namespace, from
+#     the LAN Gateway and from Tailscale proxies. Egress stays open.
+#   - Pods labelled homelab.io/external=true (Services exposed through MetalLB on the
+#     WireGuard pool) accept any ingress: kube-proxy rewrites the source address, so it
+#     cannot be matched; the host firewall and the tunnel are the control there.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml
+patches:
+  - target:
+      kind: Namespace
+    patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: any  # ignored; the target selects
+        labels:
+          pod-security.kubernetes.io/enforce: baseline
+          pod-security.kubernetes.io/warn: restricted
+          pod-security.kubernetes.io/audit: restricted

@@ -1,6 +1,9 @@
 ---
-# Disaster recovery and the watchdog. Everything here is a systemd unit running an
-# existing tool (syncoid, rsync, curl); no scripts.
+# Disaster recovery, failure alerts and the watchdog. Everything is a systemd unit
+# running an existing tool (syncoid, rsync, restic, curl). Each backup unit:
+#   - notifies through homelab-notify@ when it fails (OnFailure=), and
+#   - touches a stamp on success, which the heartbeat checks for freshness, so a backup
+#     that silently stops running also stops the heartbeat.
 
 # ------------------------------------------------------------ fast -> bulk replication
 - name: Install the replication service and timer
@@ -17,10 +20,12 @@
         Description=Replicate the fast pool's volumes to the bulk pool
         After=zfs.target
         Requires=zfs.target
+        OnFailure=homelab-notify@%n.service
 
         [Service]
         Type=oneshot
         ExecStart=/usr/bin/env syncoid --recursive --quiet --recvoptions="u o canmount=off" {{ homelab_pool_fast }}/k8s {{ protect_replica_target }}
+        ExecStartPost=/usr/bin/touch {{ protect_stamp_dir }}/replicate.ok
     - name: homelab-replicate.timer
       content: |
         [Unit]
@@ -49,11 +54,13 @@
         [Unit]
         Description=Copy host configuration and keys to the bulk pool
         RequiresMountsFor={{ protect_host_backup_dir }}
+        OnFailure=homelab-notify@%n.service
 
         [Service]
         Type=oneshot
         UMask=0077
         ExecStart=/usr/bin/rsync -aR --delete --ignore-missing-args {{ protect_host_paths | join(' ') }} {{ protect_host_backup_dir }}/
+        ExecStartPost=/usr/bin/touch {{ protect_stamp_dir }}/host-backup.ok
     - name: homelab-host-backup.timer
       content: |
         [Unit]
@@ -75,9 +82,113 @@
     group: root
     mode: "0700"
 
+# ------------------------------------------------------------ off-site backup (restic)
+- name: Set up the off-site backup
+  when: homelab_offsite_enabled | bool
+  block:
+    - name: Store the off-site repository settings root-only
+      ansible.builtin.copy:
+        dest: "{{ homelab_state_dir }}/secrets/offsite.env"
+        content: |
+          RESTIC_REPOSITORY='{{ homelab_offsite_repository }}'
+          RESTIC_PASSWORD='{{ homelab_offsite_password }}'
+          RESTIC_CACHE_DIR=/var/cache/restic
+          {% for k, v in homelab_offsite_env.items() %}
+          {{ k }}='{{ v }}'
+          {% endfor %}
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Install the off-site backup units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        content: "{{ item.content }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - name: homelab-offsite.service
+          content: |
+            [Unit]
+            Description=Off-site backup of the bulk pool's backups and archives (restic)
+            Wants=network-online.target
+            After=network-online.target
+            RequiresMountsFor={{ homelab_offsite_paths | join(' ') }}
+            OnFailure=homelab-notify@%n.service
+
+            [Service]
+            Type=oneshot
+            EnvironmentFile={{ homelab_state_dir }}/secrets/offsite.env
+            Nice=10
+            IOSchedulingClass=idle
+            # Create the repository on first use.
+            ExecStartPre=/bin/sh -c 'restic cat config >/dev/null 2>&1 || restic init'
+            ExecStart=/usr/bin/restic backup --one-file-system --tag homelab {{ homelab_offsite_paths | join(' ') }}
+            ExecStartPost=/usr/bin/restic forget --prune --tag homelab {{ homelab_offsite_keep }}
+            ExecStartPost=/usr/bin/touch {{ protect_stamp_dir }}/offsite.ok
+        - name: homelab-offsite.timer
+          content: |
+            [Unit]
+            Description=Off-site backup
+
+            [Timer]
+            OnCalendar={{ homelab_offsite_calendar }}
+            RandomizedDelaySec=30min
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+        - name: homelab-offsite-check.service
+          content: |
+            [Unit]
+            Description=Verify a sample of the off-site backup can be read back
+            OnFailure=homelab-notify@%n.service
+
+            [Service]
+            Type=oneshot
+            EnvironmentFile={{ homelab_state_dir }}/secrets/offsite.env
+            Nice=10
+            ExecStart=/usr/bin/restic check --read-data-subset=5%
+        - name: homelab-offsite-check.timer
+          content: |
+            [Unit]
+            Description=Weekly read-back check of the off-site backup
+
+            [Timer]
+            OnCalendar=Sun *-*-* 05:00
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      notify: Reload systemd
+
+# ------------------------------------------------------------ failure alerts on existing units
+- name: Create drop-in directories
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ protect_onfailure_units }}"
+
+- name: Notify when existing services fail
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item }}.d/90-homelab-notify.conf"
+    content: |
+      [Unit]
+      OnFailure=homelab-notify@%n.service
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ protect_onfailure_units }}"
+  notify: Reload systemd
+
 # ------------------------------------------------------------ watchdog (heartbeat)
-# Pings an endpoint on ANOTHER device only when the cluster API is ready and every pool
-# is healthy. Silence, not an alert from this box, is the signal that it is down.
+# Pings an endpoint on ANOTHER device only when the cluster API is ready, every pool is
+# healthy, and every backup is fresh. Silence is the alert.
 - name: Store the heartbeat URL root-only (it usually embeds a token)
   ansible.builtin.copy:
     dest: "{{ homelab_state_dir }}/secrets/heartbeat.env"
@@ -99,13 +210,19 @@
     - name: homelab-heartbeat.service
       content: |
         [Unit]
-        Description=Heartbeat to the external watchdog
+        Description=Heartbeat to the external watchdog (only while healthy and backed up)
 
         [Service]
         Type=oneshot
         EnvironmentFile={{ homelab_state_dir }}/secrets/heartbeat.env
         ExecStartPre=/usr/local/bin/k3s kubectl get --raw=/readyz
         ExecStartPre=/bin/sh -c 'zpool status -x | grep -qx "all pools are healthy"'
+        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/replicate.ok -mmin -{{ homelab_freshness_replication_min }})"'
+        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/host-backup.ok -mmin -{{ homelab_freshness_host_backup_min }})"'
+        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ cluster_etcd_snapshot_dir | default('/' ~ homelab_pool_bulk ~ '/backups/etcd') }} -name "etcd-snapshot-*" -mmin -{{ homelab_freshness_etcd_min }})"'
+        {% if homelab_offsite_enabled | bool %}
+        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/offsite.ok -mmin -{{ homelab_freshness_offsite_min }})"'
+        {% endif %}
         ExecStart=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${HEARTBEAT_URL}
     - name: homelab-heartbeat.timer
       content: |
@@ -143,17 +260,33 @@
     name: "{{ item }}"
     enabled: true
     state: started
-  loop: "{{ ['homelab-replicate.timer', 'homelab-host-backup.timer']
-            + (['homelab-heartbeat.timer'] if homelab_heartbeat_url | length > 0 else []) }}"
+  loop: >-
+    {{ ['homelab-replicate.timer', 'homelab-host-backup.timer']
+       + (['homelab-heartbeat.timer'] if homelab_heartbeat_url | length > 0 else [])
+       + (['homelab-offsite.timer', 'homelab-offsite-check.timer'] if homelab_offsite_enabled | bool else []) }}
 
-- name: Take the first host-config backup now
+# Run once now so the stamps exist before the first heartbeat.
+- name: Take the first replication and host-config backup now
   ansible.builtin.systemd:
-    name: homelab-host-backup.service
+    name: "{{ item }}"
     state: started
+  loop: [homelab-replicate.service, homelab-host-backup.service]
 
-- name: Remind about the missing watchdog
+# The first upload can take hours: start it in the background.
+- name: Start the first off-site backup in the background
+  ansible.builtin.systemd:
+    name: homelab-offsite.service
+    state: started
+    no_block: true
+  when: homelab_offsite_enabled | bool
+
+- name: Remind about the missing watchdog and off-site copy
   ansible.builtin.debug:
-    msg: >-
-      homelab_heartbeat_url is empty: nothing will notice if this box goes down.
-      Point it at a push monitor on another device (docs/CONFIG.md, Watchdog).
-  when: homelab_heartbeat_url | length == 0
+    msg: "{{ item }}"
+  loop: >-
+    {{ ([] if homelab_heartbeat_url | length > 0 else
+        ['homelab_heartbeat_url is empty: nothing will notice if this box goes down.'])
+       + ([] if homelab_ntfy_url | length > 0 else
+        ['homelab_ntfy_url is empty: failed backups, SMART and ZFS warnings are only logged.'])
+       + ([] if homelab_offsite_enabled | bool else
+        ['Off-site backup is off: a fire, theft or ransomware loses everything (docs/HARDWARE.md).']) }}
