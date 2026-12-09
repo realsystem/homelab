@@ -71,8 +71,8 @@ Each layer is installed by a different mechanism and can be rebuilt on its own:
 
 | Layer | Mechanism | Directory |
 |---|---|---|
-| 0 Host | Ansible (idempotent, re-runnable) | `host/` |
-| 1 Cluster | k3s install via Ansible role, config as file | `host/` |
+| 0 Host | Ansible (idempotent, re-runnable) | `ansible/` |
+| 1 Cluster | k3s-io Ansible collection, config as template | `ansible/` |
 | 2 Platform | Flux Kustomizations | `platform/` |
 | 3 Workloads | Flux Kustomizations, opt-in modules | `modules/`, `clusters/` |
 
@@ -153,6 +153,9 @@ Principle: nothing listens on `0.0.0.0` by accident.
 | GitOps and secrets | Flux + SOPS/age | 0004 |
 | Telemetry charts | plain Helm charts, no VM operator | 0005 |
 | TSDB | VictoriaMetrics single-node (accepts old and out-of-order samples) | 0006 |
+| Host automation | Ansible plus one POSIX shim, no custom tools | 0007 |
+| First-run inputs and secrets | env vars for human credentials, generated once for the rest | 0008 |
+| Test tooling | lint, flux-local, vmalert-tool, Chainsaw, Hurl, gitleaks | 0009 |
 
 ## 8. Repository layout
 
@@ -164,7 +167,9 @@ homelab/
     requirements/telemetry-ingest.md   original target spec
     adr/                            decision records
     runbooks/                       migrate-host, restore, upgrade, no-data triage
-  host/                             Ansible: zfs, k3s, nftables, chrony, hardening
+  deploy                            ~15-line POSIX shim: installs Ansible, runs a playbook
+  ansible/                          playbooks, roles, inventory, pinned collections
+                                    (base, storage, network, k3s, gitops, verify)
   platform/                         Flux: cert-manager, tailscale, csi, backup, self-monitoring
   modules/                          generic, opt-in, parameterised
     telemetry/                      tsdb, grafana, alerting, mqtt, ingress, backup components
@@ -175,8 +180,6 @@ homelab/
     generic-iot/
   clients/                          vmagent template + systemd/compose unit, label contract
   tests/                            kind/k3d acceptance tests, grep guard, prod guard
-  scripts/deploy                    thin wrapper (init render check up down status backup
-                                    restore migrate-host upgrade test)
   .github/                          CI (pinned actions), Dependabot, gitleaks
 ```
 
@@ -200,8 +203,9 @@ ResourceQuota.
 
 ## 10. Phased delivery
 
-1. Host: Ansible role for Ubuntu 26.04, ZFS pools, k3s, nftables. Runbook for
-   the hardware checks in section 2.
+1. Host: Ansible roles and the `deploy` shim for Ubuntu 26.04, ZFS pools, k3s,
+   nftables, per [AUTOMATION.md](AUTOMATION.md). Runbook for the hardware
+   checks in section 2.
 2. Platform: Flux, SOPS/age, Tailscale operator, storage classes.
 3. Telemetry core: VictoriaMetrics, vmauth, backfill / outage-replay / auth
    tests running on k3d in CI.

@@ -1,0 +1,212 @@
+# Automation design
+
+Status: draft v1. Goal: after a manual Ubuntu install, **one command** takes the
+box from a blank OS to the full platform in [DESIGN.md](DESIGN.md), with no
+questions asked mid-run.
+
+## 1. Principles
+
+1. Use ready-made tools. No custom Python tools. Shell is limited to a single
+   tiny shim (section 3).
+2. Everything is declarative and idempotent: re-running `deploy` is always safe
+   and converges to the same state.
+3. Fail early. All inputs and safety checks run in a preflight stage that
+   changes nothing. After preflight passes, the run is hands-off.
+4. Two owners, no overlap: **Ansible owns the host and the bootstrap**
+   (OS, disks, k3s, Flux). **Flux owns everything inside the cluster**
+   (platform and apps). Day-2 app changes are Git commits, not re-runs.
+
+## 2. Tool choices
+
+| Need | Tool | Notes |
+|---|---|---|
+| Host config and bootstrap | Ansible (`ansible-core`) | `ansible_connection=local`, runs on the server itself |
+| ZFS pools and datasets | `community.general.zpool`, `zfs`, `zpool_facts` | native modules, check-mode aware (zpool module needs community.general 11.0.0+) |
+| Disk partitioning | `community.general.parted` | uses the free space left on the NVMe |
+| k3s install, upgrade | `k3s-io/k3s-ansible` collection (`k3s.orchestration`) | single-node supported; we add a config template |
+| In-cluster objects during bootstrap | `kubernetes.core` (`k8s`, `helm`, `k8s_info`) | waits for readiness without shell |
+| Cluster GitOps | Flux | installed by Ansible via its Helm chart, then self-managing |
+| Secrets in Git | SOPS + age | key generated on the host (section 5) |
+| Snapshots and replication | `sanoid` / `syncoid` (apt) | config templated by Ansible |
+| Disk health | `smartmontools` (smartd), ZED | alerts routed to the alerting module |
+| Firewall | nftables (apt, templated) | own table, does not fight kube-proxy |
+| Tailnet on host | official Tailscale apt repo | auth key from input |
+| OS patching | `unattended-upgrades` with a reboot window | brief reboots are safe, sites buffer |
+| TSDB backup | `vmbackup` / `vmrestore` CronJobs | official images |
+
+## 3. The entry point
+
+`./deploy` is the only shell script in the repo: a POSIX shim of roughly 15
+lines. It exists because Ansible has to be installed before it can run.
+
+```
+./deploy              # = ./deploy site
+./deploy <verb>       # runs ansible/playbooks/<verb>.yml
+```
+
+What the shim does, in order:
+1. Install `git` and `ansible-core` from apt if missing.
+2. `ansible-galaxy collection install -r ansible/requirements.yml` (versions
+   pinned).
+3. `ansible-playbook ansible/playbooks/<verb>.yml`, logging to
+   `/var/log/homelab/deploy.log`.
+
+Verbs map to playbooks and keep the names from the requirements: `check`,
+`site` (init + render + up), `status`, `backup`, `restore`, `migrate-host`,
+`upgrade`, `test`. No logic lives in the shim.
+
+An alternative with no shim at all is documented too:
+`ansible-pull -U <repo> ansible/playbooks/site.yml`.
+
+## 4. What the first run does
+
+`./deploy` runs `site.yml`, which includes these stages in order. Each stage is
+a role with its own tag, so `--tags storage` re-runs only that stage.
+
+| # | Stage | Result |
+|---|---|---|
+| 0 | **preflight** (read-only) | Hard asserts listed in section 6. Prints the plan, then continues without prompting if all pass |
+| 1 | base | apt packages, unattended-upgrades with reboot window, swap off, sysctl, time sync, journald limits, SSH hardening |
+| 2 | storage | partition the free NVMe space, create pool `fast`, create pool `bulk` (two mirrors), datasets, ARC cap, scrub and SMART timers, sanoid policies |
+| 3 | network | nftables default-deny, Tailscale on the host |
+| 4 | k3s | k3s via the k3s-io collection with our config (embedded etcd, no servicelb, no Traefik, pinned bind addresses, secrets encryption), wait for node Ready |
+| 5 | gitops | install Flux, create the age key secret, apply the `GitRepository` and `Kustomization` for `clusters/home` |
+| 6 | converge | Ansible waits until Flux reports every Kustomization Ready: cert-manager, OpenEBS ZFS, Tailscale operator, then the enabled modules |
+| 7 | verify | assertions in section 7, then print a summary: what is up, where the secrets are, the manual follow-ups |
+
+Stage 6 is where Flux does the work; Ansible only waits and asserts.
+
+Estimated duration is 15 to 30 minutes, dominated by image and package
+downloads. This is an estimate, not measured.
+
+## 5. Inputs and secrets (what you provide)
+
+Goal: no prerequisites on another machine. Three kinds of input:
+
+| Kind | Examples | How it gets in |
+|---|---|---|
+| Non-secret config | module list, retention, interface names, STALE_AFTER | `ansible/inventory/host_vars/home/vars.yml` (committed, instance layer) |
+| External credentials a human must create | Tailscale auth key, Tailscale operator OAuth client | environment variables on first run: `TS_AUTHKEY`, `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`. Stored root-only under `/etc/homelab/` (0600) |
+| Generated secrets | ingest tokens, Grafana admin password, Mosquitto passwords, age key | generated on first run, created only if absent so re-runs never rotate them |
+
+How the generated secrets are handled:
+- Ansible creates them directly as Kubernetes Secrets, using a lookup so an
+  existing value is kept.
+- The age keypair is generated on the host. Flux gets the private key; the
+  **public** key is printed so later secrets can be committed encrypted
+  (SOPS) from any machine.
+- An age-encrypted export of the generated secrets goes to the `bulk` pool so
+  restores work.
+
+Required manual follow-up (printed in the summary): copy the age private key
+and the exported secrets **off the box**. They are the one thing that backups on
+the same machine cannot protect.
+
+Preflight refuses to start if a required credential is missing (for example
+tailnet exposure is enabled but `TS_AUTHKEY` is unset), so nothing is half done.
+
+## 6. Safety checks (stage 0, read-only)
+
+Hard failures, with a message that says exactly how to fix it:
+
+- OS is Ubuntu 26.04, architecture is amd64, run as root or with sudo.
+- Network reachability to apt mirrors, GitHub, container registries, Tailscale.
+- Time is synchronised.
+- RAM at least the configured minimum; no swap or swap will be turned off.
+- Ports needed by k3s are free; no foreign service on 0.0.0.0 beyond SSH.
+- NVMe: free unpartitioned space of at least the configured size.
+- HDDs: `bulk_disks: auto` selects the non-boot rotational disks. The run
+  requires exactly the configured count (4), and prints model, serial and size.
+  Disks are always referenced by `/dev/disk/by-id`.
+- SMART overall health passes for every disk.
+- Disks that carry existing data or signatures stop the run unless
+  `HOMELAB_ALLOW_WIPE=yes` is set. This is the single irreversible decision, so
+  it is an explicit, one-time act.
+- Required credentials present (section 5).
+
+## 7. Verification (stage 7)
+
+Pure assertions, no shell:
+
+- Both pools `ONLINE`, `ashift=12`, expected vdev layout, ARC cap applied.
+- Pools still import after a reboot (checked on the next run, plus a unit test
+  in the VM suite). Ubuntu 26.04 has had zfs-mount ordering reports on some
+  installs, so this is checked rather than assumed.
+- Node Ready, StorageClasses `fast` and `bulk` exist, a test PVC binds on each
+  and is removed.
+- Nothing listens on 0.0.0.0 except SSH (socket facts).
+- Tailnet endpoint reachable; unauthenticated write to vmauth is rejected.
+- Flux Kustomizations all Ready.
+
+## 8. Day-2 operations
+
+| Task | How |
+|---|---|
+| Change an app or setting | Git commit, Flux applies |
+| Change host settings | edit vars, `./deploy` (idempotent) |
+| Upgrade k3s | bump pinned version, `./deploy upgrade` |
+| OS patches | unattended-upgrades; reboot inside the configured window |
+| Chart and image updates | Renovate PRs against pinned versions (Flux, Helm, Ansible collections), Dependabot for GitHub Actions |
+| Backup, restore, migrate | `./deploy backup`, `restore`, `migrate-host` |
+
+## 9. Installing Ubuntu (the manual part)
+
+Done once, from the USB stick. Menu names may differ slightly: **VERIFY** in the
+installer.
+
+1. Update the Supermicro BIOS first; boot in UEFI mode.
+2. Install Ubuntu Server 26.04 LTS (minimal, no extra snaps).
+3. Storage: **custom layout on the NVMe only**: 1 GB ESP, about 100 GB ext4 `/`,
+   and **leave the rest unpartitioned**. Do not select or touch the four HDDs.
+4. Enable OpenSSH and import your SSH key. Use DHCP with a reservation or a
+   static address.
+5. Log in and run:
+
+```
+git clone https://github.com/realsystem/homelab && cd homelab
+TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
+```
+
+Optional later: a cloud-init `autoinstall.yaml` on a second USB (volume label
+`CIDATA`) makes step 2 to 4 zero-touch, including the exact partition layout.
+The installer supports autoinstall; not needed for the first deploy.
+
+## 10. Testing the automation
+
+| Layer | Tool | Where it runs |
+|---|---|---|
+| Ansible quality | `ansible-lint`, `yamllint`, `--syntax-check`, check mode | CI |
+| Manifests | `kustomize build`, `kubeconform`, `flux-local` (renders and tests Flux repos), `kube-linter` | CI |
+| Alert rules | `vmalert-tool unittest` for STALE_AFTER and EXPECTED_OFFLINE cases | CI, no cluster needed |
+| Cluster behaviour | Chainsaw (declarative k8s e2e) on k3d: backfill, outage/replay, backup/restore | CI |
+| HTTP auth and ingest checks | Hurl (declarative HTTP assertions) | CI, called by Chainsaw |
+| Secrets and policy | gitleaks, plus a guard that fails on plaintext Secrets or dev defaults | CI |
+| Specific-string grep guard | CI grep in the workflow YAML (no script) | CI |
+| Host layer end-to-end | throwaway Ubuntu 26.04 VM with loopback-file disks, if the CI runner exposes KVM | CI (optional), always on the real box at first deploy |
+
+ZFS, NVMe and the real firewall cannot be proven in containers. The host layer
+is therefore verified on the real machine first, and in a VM in CI later.
+Docker or cluster tests are marked "verified in CI only" until a daemon is
+available to the build environment.
+
+## 11. What stays hand-written
+
+Only these, each small:
+- the `deploy` POSIX shim (about 15 lines);
+- Jinja templates for k3s config, nftables, sanoid, smartd;
+- Kubernetes and Flux YAML, Ansible YAML.
+
+No custom Python. If a ready-made tool turns out not to exist for a job, a
+utility is added only with an ADR saying why.
+
+## 12. Open items
+
+- Confirm `ansible-core` from the Ubuntu 26.04 archive is recent enough for
+  `community.general` 11.x; if not, install it from the Ansible PPA or `pipx`
+  with a pinned version (the shim would use whichever works).
+- Confirm the Subiquity click path for leaving NVMe space unpartitioned.
+- Confirm exact k3s-io collection variable names for single-node mode when
+  implementing.
+- Decide Renovate hosting (GitHub app vs self-hosted).
+- Tailscale: confirm the ACL and tag the operator needs; document in the
+  runbook.
