@@ -219,7 +219,7 @@
         ExecStartPre=/bin/sh -c 'zpool status -x | grep -qx "all pools are healthy"'
         ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/replicate.ok -mmin -{{ homelab_freshness_replication_min }})"'
         ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/host-backup.ok -mmin -{{ homelab_freshness_host_backup_min }})"'
-        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ cluster_etcd_snapshot_dir | default('/' ~ homelab_pool_bulk ~ '/backups/etcd') }} -name "etcd-snapshot-*" -mmin -{{ homelab_freshness_etcd_min }})"'
+        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_etcd_dir }} -name "etcd-snapshot-*" -mmin -{{ homelab_freshness_etcd_min }})"'
         {% if homelab_offsite_enabled | bool %}
         ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/offsite.ok -mmin -{{ homelab_freshness_offsite_min }})"'
         {% endif %}
