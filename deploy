@@ -29,7 +29,8 @@ fi
 mkdir -p /var/log/homelab
 export ANSIBLE_CONFIG="$PWD/ansible.cfg"
 export ANSIBLE_LOG_PATH=/var/log/homelab/deploy.log
-ansible-galaxy collection install -r ansible/requirements.yml
+# --no-cache: avoids ansible-galaxy response-cache errors seen with the Galaxy API.
+ansible-galaxy collection install --no-cache -r ansible/requirements.yml
 
 # Instance values live outside Git (docs/instance.example.yml).
 instance=/etc/homelab/instance.yml

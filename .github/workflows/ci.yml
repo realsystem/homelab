@@ -20,7 +20,7 @@ jobs:
       - name: Install tooling
         run: pip install -r requirements-ci.txt
       - name: Install Ansible collections
-        run: ansible-galaxy collection install -r ansible/requirements.yml
+        run: ansible-galaxy collection install --no-cache -r ansible/requirements.yml
       - name: yamllint
         run: yamllint .
       - name: ansible-lint
