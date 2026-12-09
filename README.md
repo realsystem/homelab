@@ -3,11 +3,43 @@
 Software side of a single-node, bare-metal Kubernetes home lab (k3s on Ubuntu
 Server 26.04 LTS), including a reusable telemetry ingest module.
 
-Status: design only. No code yet.
+Status: host layer and platform written, **not yet run on hardware**. See
+[AUTOMATION.md](docs/AUTOMATION.md) section 12 for exactly what is verified.
 
-- [Design](docs/DESIGN.md)
+## Quickstart
+
+1. On your other machine: `age-keygen -o age.key`. Keep it there; copy it to the server.
+2. Install Ubuntu Server 26.04 LTS in UEFI mode on the NVMe only: 1 GB ESP, about
+   100 GB root, **leave the rest unpartitioned**. Do not touch the HDDs. Enable
+   OpenSSH with your key.
+3. On the server:
+
+```
+git clone https://github.com/realsystem/homelab && cd homelab
+sudo install -d -m 0700 /etc/homelab
+sudo install -m 0600 docs/instance.example.yml /etc/homelab/instance.yml
+sudoedit /etc/homelab/instance.yml          # exposure mode, LAN range, gateway IP, watchdog
+sudo HOMELAB_AGE_KEY_FILE=~/age.key TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy check
+sudo HOMELAB_AGE_KEY_FILE=~/age.key TS_AUTHKEY=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ./deploy
+```
+
+The `TS_*` variables are needed only with `homelab_exposure: tailscale`. If the
+HDDs hold old data, preflight stops and tells you; add `HOMELAB_ALLOW_WIPE=yes`
+only if you intend to erase them. Keep a copy of `instance.yml` next to your age key.
+
+| Command | Does |
+|---|---|
+| `./deploy check` | read-only preflight |
+| `./deploy` | full bootstrap, idempotent |
+| `./deploy status` | health report |
+| `./deploy upgrade` | upgrade k3s to the pinned version |
+
+## Docs
+
+- [Design](docs/DESIGN.md), [Automation](docs/AUTOMATION.md), [Config reference](docs/CONFIG.md), [Runbooks](docs/RUNBOOKS.md)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
 - [Decision records](docs/adr/)
 
-Rules in short: generic core, specifics only in `examples/` and `clusters/`;
-nothing on `0.0.0.0`; secrets only as SOPS-encrypted files; pinned versions.
+Rules in short: generic core in Git, instance values on the host
+(`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;
+secrets only as SOPS-encrypted files; pinned versions.

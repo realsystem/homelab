@@ -1,0 +1,8 @@
+---
+# MetalLB controller only. Address pools are added by the lan and exposure layers.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - helmrepository.yaml
+  - helmrelease.yaml

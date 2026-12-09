@@ -1,0 +1,6 @@
+---
+# Fixture: a module-like Service; each sibling directory applies one exposure component.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - service.yaml

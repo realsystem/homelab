@@ -1,0 +1,59 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible. Default-deny inbound for the host. Owns only table "inet homelab"
+# (no "flush ruleset", so Kubernetes' own rules are untouched).
+
+table inet homelab
+delete table inet homelab
+
+table inet homelab {
+	set ssh_v4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ homelab_ssh_allow_v4 | join(', ') }} }
+	}
+
+	set ssh_v6 {
+		type ipv6_addr
+		flags interval
+		elements = { {{ homelab_ssh_allow_v6 | join(', ') }} }
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		ct state established,related accept
+		ct state invalid drop
+
+		iifname "lo" accept
+		# Pods reaching the API server and node services.
+		iifname { {% for i in network_pod_ifaces %}"{{ i }}"{{ ", " if not loop.last else "" }}{% endfor %} } accept
+{% if homelab_exposure == 'tailscale' %}
+		# Tailnet traffic; Tailscale ACLs govern who may connect.
+		iifname "{{ network_tailscale_iface }}" accept
+		# Direct (non-relayed) WireGuard connections from tailnet peers.
+		udp dport {{ network_tailscale_port }} accept
+{% elif homelab_exposure == 'wireguard' %}
+		# Sites dial in to the WireGuard endpoint; keys are the access control.
+		udp dport {{ homelab_wg_port }} accept
+{% endif %}
+
+		ip protocol icmp accept
+		meta l4proto ipv6-icmp accept
+
+		tcp dport {{ homelab_ssh_port }} ip saddr @ssh_v4 accept
+		tcp dport {{ homelab_ssh_port }} ip6 saddr @ssh_v6 accept
+
+		# DHCP client replies.
+		udp dport 68 accept
+		udp dport 546 accept
+	}
+{% if homelab_exposure == 'wireguard' %}
+
+	# Services on the private pool are for WireGuard peers only: Kubernetes forwards
+	# load-balancer traffic from any interface, so drop it unless it came in on WireGuard.
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		ct original ip daddr {{ homelab_private_pool }} iifname != "{{ homelab_wg_interface }}" drop
+	}
+{% endif %}
+}

@@ -1,0 +1,13 @@
+---
+preflight_min_ram_mb: 30000
+preflight_reachability_urls:
+  - https://archive.ubuntu.com
+  - https://get.k3s.io
+  - https://github.com
+  - https://ghcr.io/v2/
+  - https://registry-1.docker.io/v2/
+  - https://registry.k8s.io/v2/
+  - https://quay.io/v2/
+  - https://pkgs.tailscale.com
+preflight_k3s_ports: [6443, 10250, 2379, 2380]
+preflight_secrets_dir: "{{ homelab_state_dir }}/secrets"

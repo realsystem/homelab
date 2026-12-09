@@ -1,0 +1,18 @@
+---
+# Gives every Service labelled homelab.io/expose=private an address from the
+# WireGuard-only MetalLB pool "private". Existing annotations are kept.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      kind: Service
+      labelSelector: homelab.io/expose=private
+    patch: |-
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: any  # ignored; the target selects
+        annotations:
+          metallb.io/address-pool: private
+      spec:
+        type: LoadBalancer

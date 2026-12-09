@@ -1,0 +1,83 @@
+---
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install tooling
+        run: pip install -r requirements-ci.txt
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install -r ansible/requirements.yml
+      - name: yamllint
+        run: yamllint .
+      - name: ansible-lint
+        run: ansible-lint
+      - name: Syntax-check every playbook
+        run: |
+          for p in ansible/playbooks/*.yml; do
+            ansible-playbook --syntax-check "$p"
+          done
+      - name: shellcheck the bootstrap shim
+        run: shellcheck deploy
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Render every cluster and platform directory, substitute sample values, validate
+        env:
+          HOMELAB_POOL_FAST: fast
+          HOMELAB_POOL_BULK: bulk
+          HOMELAB_LAN_POOL: 192.0.2.240-192.0.2.249
+          HOMELAB_LAN_GATEWAY_IP: 192.0.2.240
+          HOMELAB_PRIVATE_POOL: 198.51.100.224/28
+        run: |
+          set -euo pipefail
+          for d in clusters/* $(find platform -name kustomization.yaml -not -path '*/components/*' -exec dirname {} \;); do
+            echo "== $d"
+            kubectl kustomize "$d" | envsubst > /tmp/rendered.yaml
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
+              -strict -summary -ignore-missing-schemas \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              < /tmp/rendered.yaml
+          done
+      - name: Exposure components patch only labelled Services and keep annotations
+        run: |
+          set -euo pipefail
+          for mode in tailscale wireguard none; do
+            kubectl kustomize "tests/exposure/$mode" > "/tmp/expose-$mode.yaml"
+            sel='select(.metadata.name == "ingest")'
+            test "$(yq "$sel | .metadata.annotations[\"example.org/keep-me\"]" "/tmp/expose-$mode.yaml")" = "yes"
+            test "$(yq 'select(.metadata.name == "internal") | .spec.type // "unset"' "/tmp/expose-$mode.yaml")" = "unset"
+            case "$mode" in
+              tailscale) test "$(yq "$sel | .spec.loadBalancerClass" "/tmp/expose-$mode.yaml")" = "tailscale" ;;
+              wireguard) test "$(yq "$sel | .metadata.annotations[\"metallb.io/address-pool\"]" "/tmp/expose-$mode.yaml")" = "private" ;;
+              none) test "$(yq "$sel | .spec.type" "/tmp/expose-$mode.yaml")" = "ClusterIP" ;;
+            esac
+            echo "$mode ok"
+          done
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks (secrets plus the "no specifics in the core" rule)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

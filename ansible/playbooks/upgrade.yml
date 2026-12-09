@@ -1,0 +1,12 @@
+---
+# Upgrade k3s to the pinned k3s_version, then re-verify.
+# The cluster role installs a newer k3s when the installed one is older, writing our
+# own config. (The k3s-io upgrade playbook is not used: it rebuilds config.yaml
+# without our settings.)
+- name: Upgrade k3s
+  hosts: homelab
+  gather_facts: true
+  roles:
+    - role: preflight
+    - role: cluster
+    - role: verify

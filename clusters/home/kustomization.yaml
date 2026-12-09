@@ -1,0 +1,8 @@
+---
+# This lab's instance: which platform layers are enabled. Mode choices (exposure,
+# LAN on/off) come from the host settings through Flux substitution, so this file
+# stays generic and holds no addresses.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - platform.yaml

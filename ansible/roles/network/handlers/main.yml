@@ -1,0 +1,10 @@
+---
+# Replaces only our own table, atomically. Never restart nftables.service: its stop
+# action flushes the whole ruleset, including the rules kube-proxy installs.
+- name: Apply nftables rules
+  ansible.builtin.command: nft -f /etc/nftables.conf
+  changed_when: true
+
+- name: Apply netplan
+  ansible.builtin.command: netplan apply
+  changed_when: true

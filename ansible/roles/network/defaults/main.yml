@@ -1,0 +1,6 @@
+---
+network_tailscale_iface: tailscale0
+network_tailscale_port: 41641
+network_wg_key_path: "{{ homelab_state_dir }}/secrets/wg.key"
+network_pod_ifaces: ["cni0", "flannel.1"]
+network_tailscale_args: "--accept-dns=false --hostname={{ homelab_node_name }}"

@@ -1,0 +1,7 @@
+*.retry
+*.agekey
+age.key
+.env
+*.log
+__pycache__/
+.ansible/

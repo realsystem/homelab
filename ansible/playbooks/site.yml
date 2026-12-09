@@ -1,0 +1,23 @@
+---
+# Full bootstrap: blank Ubuntu to the whole platform. Idempotent; safe to re-run.
+# Run one stage only with --tags, e.g. --tags storage.
+- name: Homelab host and cluster bootstrap
+  hosts: homelab
+  gather_facts: true
+  roles:
+    - role: preflight
+      tags: [preflight]
+    - role: base
+      tags: [base]
+    - role: storage
+      tags: [storage]
+    - role: network
+      tags: [network]
+    - role: cluster
+      tags: [cluster]
+    - role: gitops
+      tags: [gitops]
+    - role: protect
+      tags: [protect]
+    - role: verify
+      tags: [verify]

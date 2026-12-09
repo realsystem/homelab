@@ -1,0 +1,26 @@
+---
+base_packages:
+  - zfsutils-linux
+  - smartmontools
+  - nvme-cli
+  - parted
+  - gdisk
+  - nftables
+  - sanoid
+  - age
+  - git
+  - curl
+  - rsync
+  - wireguard-tools
+  - unattended-upgrades
+  - python3-kubernetes
+  - python3-yaml
+base_reboot_time: "04:00"
+base_secrets_dir: "{{ homelab_state_dir }}/secrets"
+base_journal_max_use: 500M
+base_sysctl:
+  net.ipv4.ip_forward: "1"
+  net.ipv6.conf.all.forwarding: "1"
+  vm.swappiness: "1"
+  fs.inotify.max_user_instances: "1024"
+  fs.inotify.max_user_watches: "524288"

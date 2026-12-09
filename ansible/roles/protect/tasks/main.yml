@@ -1,0 +1,159 @@
+---
+# Disaster recovery and the watchdog. Everything here is a systemd unit running an
+# existing tool (syncoid, rsync, curl); no scripts.
+
+# ------------------------------------------------------------ fast -> bulk replication
+- name: Install the replication service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-replicate.service
+      content: |
+        [Unit]
+        Description=Replicate the fast pool's volumes to the bulk pool
+        After=zfs.target
+        Requires=zfs.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/bin/env syncoid --recursive --quiet --recvoptions="u o canmount=off" {{ homelab_pool_fast }}/k8s {{ protect_replica_target }}
+    - name: homelab-replicate.timer
+      content: |
+        [Unit]
+        Description=Replicate the fast pool to the bulk pool
+
+        [Timer]
+        OnCalendar={{ homelab_replication_interval }}
+        RandomizedDelaySec=5min
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  notify: Reload systemd
+
+# ------------------------------------------------------------ host configuration backup
+- name: Install the host-config backup service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-host-backup.service
+      content: |
+        [Unit]
+        Description=Copy host configuration and keys to the bulk pool
+        RequiresMountsFor={{ protect_host_backup_dir }}
+
+        [Service]
+        Type=oneshot
+        UMask=0077
+        ExecStart=/usr/bin/rsync -aR --delete --ignore-missing-args {{ protect_host_paths | join(' ') }} {{ protect_host_backup_dir }}/
+    - name: homelab-host-backup.timer
+      content: |
+        [Unit]
+        Description=Copy host configuration and keys to the bulk pool
+
+        [Timer]
+        OnCalendar={{ protect_host_backup_calendar }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  notify: Reload systemd
+
+- name: Keep the host backup root-only
+  ansible.builtin.file:
+    path: "{{ protect_host_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# ------------------------------------------------------------ watchdog (heartbeat)
+# Pings an endpoint on ANOTHER device only when the cluster API is ready and every pool
+# is healthy. Silence, not an alert from this box, is the signal that it is down.
+- name: Store the heartbeat URL root-only (it usually embeds a token)
+  ansible.builtin.copy:
+    dest: "{{ homelab_state_dir }}/secrets/heartbeat.env"
+    content: "HEARTBEAT_URL={{ homelab_heartbeat_url }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  when: homelab_heartbeat_url | length > 0
+  no_log: true
+
+- name: Install the heartbeat service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-heartbeat.service
+      content: |
+        [Unit]
+        Description=Heartbeat to the external watchdog
+
+        [Service]
+        Type=oneshot
+        EnvironmentFile={{ homelab_state_dir }}/secrets/heartbeat.env
+        ExecStartPre=/usr/local/bin/k3s kubectl get --raw=/readyz
+        ExecStartPre=/bin/sh -c 'zpool status -x | grep -qx "all pools are healthy"'
+        ExecStart=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${HEARTBEAT_URL}
+    - name: homelab-heartbeat.timer
+      content: |
+        [Unit]
+        Description=Heartbeat to the external watchdog
+
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec={{ homelab_heartbeat_interval }}
+
+        [Install]
+        WantedBy=timers.target
+  when: homelab_heartbeat_url | length > 0
+  notify: Reload systemd
+
+# ------------------------------------------------------------ ZFS event notifications
+- name: Send ZFS events (degraded pool, resilver, scrub errors) to ntfy
+  ansible.builtin.lineinfile:
+    path: /etc/zfs/zed.d/zed.rc
+    regexp: "^#?{{ item.key }}="
+    line: '{{ item.key }}="{{ item.value }}"'
+  loop:
+    - { key: ZED_NTFY_URL, value: "{{ homelab_ntfy_url }}" }
+    - { key: ZED_NTFY_TOPIC, value: "{{ homelab_ntfy_topic }}" }
+  loop_control:
+    label: "{{ item.key }}"
+  when: homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0
+  notify: Restart zed
+
+- name: Apply unit changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the timers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ ['homelab-replicate.timer', 'homelab-host-backup.timer']
+            + (['homelab-heartbeat.timer'] if homelab_heartbeat_url | length > 0 else []) }}"
+
+- name: Take the first host-config backup now
+  ansible.builtin.systemd:
+    name: homelab-host-backup.service
+    state: started
+
+- name: Remind about the missing watchdog
+  ansible.builtin.debug:
+    msg: >-
+      homelab_heartbeat_url is empty: nothing will notice if this box goes down.
+      Point it at a push monitor on another device (docs/CONFIG.md, Watchdog).
+  when: homelab_heartbeat_url | length == 0

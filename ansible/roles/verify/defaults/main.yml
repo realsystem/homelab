@@ -1,0 +1,7 @@
+---
+verify_pvc_test: true
+verify_pvc_test_image: busybox:1.37.0
+verify_strict_listeners: false
+# TCP ports allowed to listen on all addresses. Everything else is reported.
+verify_allowed_listen_ports: [22, 6443, 10250, 10256]
+verify_namespace: homelab-verify

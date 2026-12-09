@@ -1,0 +1,130 @@
+---
+- name: Install base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create state and log directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ homelab_state_dir }}", mode: "0700" }
+    - { path: "{{ base_secrets_dir }}", mode: "0700" }
+    - { path: "{{ homelab_log_dir }}", mode: "0755" }
+
+- name: Store first-run credentials given in the environment
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: "{{ base_secrets_dir }}/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - { name: ts_authkey, value: "{{ homelab_ts_authkey }}" }
+    - { name: ts_oauth_client_id, value: "{{ homelab_ts_oauth_client_id }}" }
+    - { name: ts_oauth_client_secret, value: "{{ homelab_ts_oauth_client_secret }}" }
+  when: item.value | length > 0
+  no_log: true
+
+- name: Install the age key you brought (never generated here, so a copy exists off this box)
+  ansible.builtin.copy:
+    src: "{{ homelab_age_key_source }}"
+    dest: "{{ homelab_state_dir }}/age.key"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  when: homelab_age_key_source | length > 0
+
+- name: Load the ZFS kernel module now and at boot
+  community.general.modprobe:
+    name: zfs
+    state: present
+    persistent: present
+
+- name: Configure unattended upgrades with a reboot window
+  ansible.builtin.copy:
+    dest: "{{ item.dest }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - dest: /etc/apt/apt.conf.d/20auto-upgrades
+      content: |
+        APT::Periodic::Update-Package-Lists "1";
+        APT::Periodic::Unattended-Upgrade "1";
+    - dest: /etc/apt/apt.conf.d/52homelab-unattended
+      content: |
+        Unattended-Upgrade::Automatic-Reboot "true";
+        Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+        Unattended-Upgrade::Automatic-Reboot-Time "{{ base_reboot_time }}";
+        Unattended-Upgrade::Remove-Unused-Dependencies "true";
+
+- name: Check whether swap is active
+  ansible.builtin.command: swapon --show --noheadings
+  register: base_swap
+  changed_when: false
+
+- name: Turn swap off
+  ansible.builtin.command: swapoff -a
+  when: base_swap.stdout | trim | length > 0
+  changed_when: true
+
+- name: Remove swap from fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\n].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Apply kernel settings
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-homelab.conf
+    reload: true
+  loop: "{{ base_sysctl | dict2items }}"
+
+- name: Limit journal size
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/90-homelab.conf
+    content: |
+      [Journal]
+      SystemMaxUse={{ base_journal_max_use }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+- name: Look for the admin user's SSH keys
+  ansible.builtin.stat:
+    path: "~{{ homelab_admin_user }}/.ssh/authorized_keys"
+  register: base_admin_keys
+
+- name: Harden SSH, only when a key is present so you cannot lock yourself out
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homelab.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  when: base_admin_keys.stat.exists and base_admin_keys.stat.size > 0
+  notify: Reload ssh
+
+- name: Warn when SSH hardening was skipped
+  ansible.builtin.debug:
+    msg: >-
+      No authorized_keys for {{ homelab_admin_user }}; SSH password login left enabled.
+      Add a key and re-run to harden SSH.
+  when: not (base_admin_keys.stat.exists and base_admin_keys.stat.size > 0)

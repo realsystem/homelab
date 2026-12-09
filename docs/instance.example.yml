@@ -1,0 +1,25 @@
+---
+# Copy to /etc/homelab/instance.yml on the server (root-only, 0600) and edit.
+# ./deploy loads it automatically. It stays out of Git and is backed up to the bulk pool.
+#   sudo install -d -m 0700 /etc/homelab
+#   sudo install -m 0600 docs/instance.example.yml /etc/homelab/instance.yml
+
+# How private services (telemetry ingest) are reached: tailscale | wireguard | none
+homelab_exposure: tailscale
+
+# LAN services through one shared Gateway with a fixed LAN address.
+homelab_lan_enabled: true
+homelab_lan_pool: 192.168.1.240-192.168.1.249     # free range, outside your router's DHCP range
+homelab_lan_gateway_ip: 192.168.1.240
+
+# Only for homelab_exposure: wireguard
+# homelab_wg_peers:
+#   - name: site-a
+#     public_key: "<peer public key>"
+#     allowed_ips: [10.99.0.11/32]
+#     keepalive: 25
+
+# Watchdog targets on ANOTHER device (leave empty to disable)
+# homelab_heartbeat_url: http://<other-device>:3001/api/push/<token>
+# homelab_ntfy_url: http://<other-device>:8080
+# homelab_ntfy_topic: homelab
