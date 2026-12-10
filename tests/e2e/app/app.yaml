@@ -60,7 +60,7 @@ spec:
       namespace: envoy-gateway-system
       sectionName: https
   hostnames:
-    - app.e2e.home.arpa
+    - app.lab.home.arpa  # lab/lab.sh DOMAIN
   rules:
     - backendRefs:
         - name: app
