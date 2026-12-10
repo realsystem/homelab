@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bootstrap shim: installs Ansible, then runs one playbook. All logic lives in ansible/.
+# Bootstrap shim: installs Ansible (Ubuntu archive), then runs one playbook. All logic lives in ansible/.
 # Usage: sudo [VAR=value ...] ./deploy [verb]    verb = playbook name, default "site"
 set -eu
 
@@ -29,8 +29,7 @@ fi
 mkdir -p /var/log/homelab
 export ANSIBLE_CONFIG="$PWD/ansible.cfg"
 export ANSIBLE_LOG_PATH=/var/log/homelab/deploy.log
-# --no-cache: avoids ansible-galaxy response-cache errors seen with the Galaxy API.
-ansible-galaxy collection install --no-cache -r ansible/requirements.yml
+# Collections are vendored in ansible/collections (ADR 0016): no Ansible Galaxy at deploy time.
 
 # Instance values live outside Git (docs/instance.example.yml).
 instance=/etc/homelab/instance.yml

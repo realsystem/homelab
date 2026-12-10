@@ -63,8 +63,10 @@ homelab_ssh_allow_v6:
   - fe80::/10
 
 # --- Watchdog ----------------------------------------------------------------
-# Off unless set. Point these at something on ANOTHER device you own (for example a
-# self-hosted Uptime Kuma push monitor or healthchecks instance, and an ntfy server).
+# Off unless set. Use the off-site Uptime Kuma from edge_server (ops/monitor): make a
+# Push monitor for this host (kuma-provision.sh) and paste its URL. The sender speaks
+# edge_server's heartbeat protocol: Kuma URLs get ?status=up|down&msg=<reason>; other
+# URLs (healthchecks) are pinged only while healthy.
 homelab_heartbeat_url: ""
 homelab_heartbeat_interval: 5min
 homelab_ntfy_url: ""                    # e.g. http://<other-device>:<port>
@@ -108,6 +110,7 @@ homelab_offsite_env: {}                 # extra env, e.g. {AWS_ACCESS_KEY_ID: ..
 homelab_offsite_paths:
   - "/{{ homelab_pool_bulk }}/backups"
   - "/{{ homelab_pool_bulk }}/archive"
+  - "/{{ homelab_pool_bulk }}/mirror"
 homelab_offsite_calendar: "*-*-* 01:30"
 homelab_offsite_keep: "--keep-daily 7 --keep-weekly 5 --keep-monthly 12"
 
@@ -116,6 +119,30 @@ homelab_offsite_keep: "--keep-daily 7 --keep-weekly 5 --keep-monthly 12"
 # Written to /etc/rancher/k3s/registries.yaml when non-empty.
 homelab_registry_mirrors: {}            # e.g. {docker.io: {endpoint: ["https://<mirror>"]}}
 homelab_registry_configs: {}            # e.g. {registry-1.docker.io: {auth: {username: ..., password: ...}}}
+
+# --- Rebuild without upstreams (ADR 0016) --------------------------------------
+# Bare git mirrors on the bulk pool (included in the off-site backup). The repo this
+# deploy runs from is always mirrored; add others, e.g. your autonomy and edge_server.
+homelab_git_mirrors: []                 # e.g. [{name: autonomy, url: https://github.com/<you>/autonomy}]
+homelab_git_mirror_calendar: hourly
+# Pull-through cache for Docker Hub inside the cluster; containerd falls back to
+# Docker Hub when the cache is down. Wired into k3s only after the cache is Ready.
+homelab_registry_cache_enabled: false
+homelab_registry_cache_ip: 10.43.200.50  # fixed address in k3s's default service range
+homelab_registry_cache_size: 50Gi
+
+# --- Change control (ADR 0017) -------------------------------------------------
+# branch:     Flux follows the branch this deploy ran from.
+# signed-tag: Flux follows the highest vX.Y.Z tag and applies it only if it carries a
+#             valid OpenPGP signature from a key in homelab_git_signing_key_source.
+homelab_repo_mode: branch
+homelab_git_signing_key_source: "{{ lookup('ansible.builtin.env', 'HOMELAB_GIT_SIGNING_KEY_FILE') }}"
+homelab_drift_calendar: "*-*-* 05:30"   # nightly read-only host drift check
+
+# --- Upgrades, repair limits, drills (ADR 0018) --------------------------------
+homelab_k3s_start_limit_burst: 5        # k3s restarts allowed per interval, then stop and alert
+homelab_k3s_start_limit_interval: 1h
+homelab_drill_calendar: "*-01,04,07,10-15 06:00"   # quarterly restore drill
 
 # --- LAN names and TLS ---------------------------------------------------------
 # With a domain set, the LAN Gateway serves HTTPS for *.<domain> using an internal CA

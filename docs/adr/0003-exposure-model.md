@@ -49,3 +49,10 @@ servicelb and Traefik are disabled; NodePorts bind only the primary address.
 - WireGuard mode needs a UDP port forward on the router for sites to dial in.
 - The LAN Gateway is plain HTTP until a certificate source is added
   (cert-manager with an internal CA is the planned follow-up).
+
+## Revisit when
+A service that must be reachable from the internet, a fourth exposure mode (Headscale), or a second LAN gateway.
+
+## Revision history
+- 2026-12-08: decision text edited in place during the design review, before the
+  supersede-only rule (ADR 0021) existed. From now on, changes come as a new ADR.

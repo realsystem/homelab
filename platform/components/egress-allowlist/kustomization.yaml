@@ -1,0 +1,9 @@
+---
+# Egress allowlist for namespaces that run agents or handle untrusted input (Autonomy's
+# security doc: agents get "egress limited to" named endpoints). Default: DNS and the same
+# namespace only. Allow more by adding NetworkPolicies of your own in the app's
+# kustomization, e.g. to a model gateway's namespace or one external CIDR and port.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml

@@ -1,0 +1,27 @@
+# Decision records
+
+Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI checks both.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-k3s-single-node.md) | k3s single node, embedded etcd; extra machines join as agents | accepted |
+| [0002](0002-storage-tiers.md) | NVMe fast pool and HDD bulk pool, ZFS, replication | accepted |
+| [0003](0003-exposure-model.md) | Pluggable private exposure, opt-in LAN gateway | accepted |
+| [0004](0004-gitops-and-secrets.md) | Flux for GitOps, SOPS with age | accepted |
+| [0005](0005-plain-helm-charts.md) | Plain Helm charts for telemetry | accepted |
+| [0006](0006-victoriametrics-tsdb.md) | VictoriaMetrics single-node | accepted |
+| [0007](0007-ansible-as-host-tool.md) | Ansible for the host, one POSIX shim | accepted |
+| [0008](0008-bootstrap-inputs-and-secrets.md) | First-run inputs; bring-your-own age key | accepted |
+| [0009](0009-test-toolchain.md) | Ready-made test tooling | accepted |
+| [0010](0010-secrets-sops-now-openbao-later.md) | SOPS now, OpenBao later, not Vault | accepted |
+| [0011](0011-instance-values-outside-git.md) | Instance values on the host, outside Git | accepted |
+| [0012](0012-recovery-and-watchdog.md) | Recovery on one box and an external watchdog | accepted |
+| [0013](0013-alerting-and-freshness.md) | Failure alerts and backup freshness | accepted |
+| [0014](0014-lan-tls-dns-sso.md) | LAN names, HTTPS from an internal CA, SSO | accepted |
+| [0015](0015-host-resilience.md) | Resource safety, power, hung-kernel recovery | accepted |
+| [0016](0016-rebuild-without-upstreams.md) | Vendored collections, git mirrors, registry cache | accepted |
+| [0017](0017-signed-deploys-and-drift.md) | Signed deploy tags and drift reporting | accepted |
+| [0018](0018-upgrades-repairs-and-drills.md) | Upgrade rollback, repair limits, manifests, restore drills | accepted |
+| [0019](0019-fleet-heartbeat-and-lab-contract.md) | edge_server heartbeat protocol, Autonomy lab contract | accepted |
+| [0020](0020-home-hub-for-autonomy.md) | This host is Autonomy's home hub; k3s is its runtime | accepted |
+| [0021](0021-documentation-discipline.md) | Supersede, revisit, evidence tags, requirement ids | accepted |

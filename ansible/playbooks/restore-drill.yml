@@ -1,0 +1,169 @@
+---
+# Restore drill (ADR 0018). Restores from each backup into scratch space on the bulk
+# pool, checks what came back, cleans up, and reports the result to ntfy. Changes
+# nothing outside bulk/drill. Runs quarterly (homelab-restore-drill.timer) or with
+# ./deploy restore-drill. A full rebuild drill on spare hardware is in RUNBOOKS.md.
+- name: Restore drill
+  hosts: homelab
+  gather_facts: true
+  vars:
+    drill_dir: "/{{ homelab_pool_bulk }}/drill"
+    drill_dataset: "{{ homelab_pool_bulk }}/drill"
+    drill_replica: "{{ homelab_pool_bulk }}/replica/{{ homelab_pool_fast }}-k8s"
+    drill_host_backup: "/{{ homelab_pool_bulk }}/backups/host"
+    drill_etcd_dir: "/{{ homelab_pool_bulk }}/backups/etcd"
+    drill_report: []
+  tasks:
+    - name: Drill
+      block:
+        # -------------------------------------------------------- 1. replica of the fast pool
+        - name: List replicated volumes
+          ansible.builtin.command: "zfs list -H -o name -t filesystem -r {{ drill_replica }}"
+          register: drill_replica_sets
+          changed_when: false
+          failed_when: false
+
+        - name: Find the newest snapshot of each replicated volume
+          ansible.builtin.command: "zfs list -H -t snapshot -o name -s creation -d 1 {{ item }}"
+          loop: "{{ drill_replica_sets.stdout_lines | reject('equalto', drill_replica) | list }}"
+          register: drill_snaps
+          changed_when: false
+
+        - name: Clone each newest snapshot read-only into the drill area
+          ansible.builtin.command: >-
+            zfs clone -o mountpoint={{ drill_dir }}/r{{ idx }} -o readonly=on
+            {{ item.stdout_lines | last }} {{ drill_dataset }}/r{{ idx }}
+          loop: "{{ drill_snaps.results | selectattr('stdout_lines', 'truthy') | list }}"
+          loop_control:
+            index_var: idx
+            label: "{{ item.item }}"
+          changed_when: true
+
+        - name: Check every clone mounted
+          ansible.builtin.command: "zfs get -H -o value mounted {{ drill_dataset }}/r{{ idx }}"
+          loop: "{{ drill_snaps.results | selectattr('stdout_lines', 'truthy') | list }}"
+          loop_control:
+            index_var: idx
+            label: "{{ item.item }}"
+          register: drill_mounted
+          changed_when: false
+          failed_when: drill_mounted.stdout | trim != 'yes'
+
+        - name: Record the replica result
+          ansible.builtin.set_fact:
+            drill_report: "{{ drill_report + ['replica: ' ~ (drill_mounted.results | default([]) | length) ~ ' volume(s) restored and mounted'] }}"
+
+        # -------------------------------------------------------- 2. host configuration backup
+        - name: Checksum the live and backed-up age key and instance file
+          ansible.builtin.stat:
+            path: "{{ item }}"
+            checksum_algorithm: sha256
+          loop:
+            - "{{ homelab_state_dir }}/age.key"
+            - "{{ drill_host_backup }}{{ homelab_state_dir }}/age.key"
+            - "{{ homelab_state_dir }}/instance.yml"
+            - "{{ drill_host_backup }}{{ homelab_state_dir }}/instance.yml"
+          register: drill_host_files
+
+        - name: Assert the host backup holds the current key and instance values
+          ansible.builtin.assert:
+            that:
+              - drill_host_files.results[1].stat.exists
+              - drill_host_files.results[0].stat.checksum == drill_host_files.results[1].stat.checksum
+              - drill_host_files.results[2].stat.checksum | default('') == drill_host_files.results[3].stat.checksum | default('')
+            fail_msg: The host-config backup does not match the live age key or instance file.
+
+        - name: Record the host backup result
+          ansible.builtin.set_fact:
+            drill_report: "{{ drill_report + ['host backup: age key and instance file match'] }}"
+
+        # -------------------------------------------------------- 3. etcd snapshot
+        - name: Find etcd snapshots from the last day
+          ansible.builtin.find:
+            paths: "{{ drill_etcd_dir }}"
+            patterns: "etcd-snapshot-*"
+            age: -1d
+            size: 1k
+          register: drill_etcd
+
+        - name: Assert a recent, non-empty etcd snapshot exists
+          ansible.builtin.assert:
+            that: drill_etcd.matched > 0
+            fail_msg: "No etcd snapshot of at least 1 KiB from the last day in {{ drill_etcd_dir }}."
+
+        - name: Record the etcd result
+          ansible.builtin.set_fact:
+            drill_report: "{{ drill_report + ['etcd: ' ~ drill_etcd.matched ~ ' snapshot(s) from the last day'] }}"
+
+        # -------------------------------------------------------- 4. off-site copy
+        - name: Restore the age key from the off-site backup
+          ansible.builtin.shell: >-
+            set -a && . {{ homelab_state_dir }}/secrets/offsite.env && set +a &&
+            restic restore latest --target {{ drill_dir }}/offsite
+            --include {{ drill_host_backup }}{{ homelab_state_dir }}/age.key
+          changed_when: true
+          when: homelab_offsite_enabled | bool
+          no_log: true
+
+        - name: Checksum the key restored from off-site
+          ansible.builtin.stat:
+            path: "{{ drill_dir }}/offsite{{ drill_host_backup }}{{ homelab_state_dir }}/age.key"
+            checksum_algorithm: sha256
+          register: drill_offsite_key
+          when: homelab_offsite_enabled | bool
+
+        - name: Assert the off-site copy matches
+          ansible.builtin.assert:
+            that:
+              - drill_offsite_key.stat.exists
+              - drill_offsite_key.stat.checksum == drill_host_files.results[0].stat.checksum
+            fail_msg: The age key restored from the off-site backup is missing or differs.
+          when: homelab_offsite_enabled | bool
+
+        - name: Record the off-site result
+          ansible.builtin.set_fact:
+            drill_report: "{{ drill_report + ['off-site: ' ~ ('age key restored and matches' if homelab_offsite_enabled | bool else 'not configured')] }}"
+
+        - name: Mark the drill as passed
+          ansible.builtin.file:
+            path: /var/lib/homelab/restore-drill.ok
+            state: touch
+            mode: "0644"
+
+        - name: Report success
+          ansible.builtin.command:
+            argv: ["/usr/local/sbin/homelab-ntfy", "{{ drill_report | join('\n') }}"]
+          environment:
+            HOMELAB_NTFY_TITLE: "{{ homelab_node_name }}: restore drill passed"
+          changed_when: false
+
+      rescue:
+        - name: Report failure
+          ansible.builtin.command:
+            argv:
+              - /usr/local/sbin/homelab-ntfy
+              - "Failed at: {{ ansible_failed_task.name }}. {{ ansible_failed_result.msg | default('') }}. Passed before that: {{ drill_report | join('; ') }}"
+          environment:
+            HOMELAB_NTFY_TITLE: "{{ homelab_node_name }}: RESTORE DRILL FAILED"
+          changed_when: false
+
+        - name: Fail the drill
+          ansible.builtin.fail:
+            msg: "Restore drill failed at {{ ansible_failed_task.name }}"
+
+      always:
+        - name: Find drill clones
+          ansible.builtin.command: "zfs list -H -o name -d 1 {{ drill_dataset }}"
+          register: drill_clones
+          changed_when: false
+          failed_when: false
+
+        - name: Destroy drill clones
+          ansible.builtin.command: "zfs destroy {{ item }}"
+          loop: "{{ drill_clones.stdout_lines | reject('equalto', drill_dataset) | list }}"
+          changed_when: true
+
+        - name: Remove the off-site restore
+          ansible.builtin.file:
+            path: "{{ drill_dir }}/offsite"
+            state: absent

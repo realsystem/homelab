@@ -1,0 +1,24 @@
+---
+# Read-only drift check (forced check mode). The homelab-drift timer runs it nightly with
+# --diff; ./deploy drift runs it by hand.
+# Covers the host configuration this repo owns: packages and settings (base), UPS
+# (power), firewall, and backup/alert units (protect). The cluster's own state is kept
+# in line by Flux (Kustomizations re-apply, HelmReleases have drift detection).
+- name: Host drift check
+  hosts: homelab
+  gather_facts: true
+  check_mode: true  # always read-only, even as ./deploy drift
+  tasks:
+    - name: Base configuration
+      ansible.builtin.include_role:
+        name: base
+    - name: UPS configuration
+      ansible.builtin.include_role:
+        name: power
+    - name: Firewall
+      ansible.builtin.include_role:
+        name: network
+        tasks_from: firewall
+    - name: Backup, alert and watchdog units
+      ansible.builtin.include_role:
+        name: protect

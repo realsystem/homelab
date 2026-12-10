@@ -75,7 +75,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `homelab_heartbeat_url` | empty (off) | Push URL on ANOTHER device (e.g. a self-hosted Uptime Kuma push monitor); pinged only while the cluster API is ready, all pools are healthy and every backup is fresh |
+| `homelab_heartbeat_url` | empty (off) | Push monitor URL on edge_server's off-site Uptime Kuma (ADR 0019): gets `status=up|down` with the reason. Other URLs are pinged only while healthy |
 | `homelab_heartbeat_interval` | `5min` | |
 | `homelab_ntfy_url` / `homelab_ntfy_topic` | empty (off) | ntfy server for failed units (backups, k3s, sanoid), SMART, UPS, ZFS events and Flux errors |
 | `homelab_freshness_replication_min` | `180` | Heartbeat withheld if the last replication is older (minutes) |
@@ -111,6 +111,31 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_offsite_calendar` | `*-*-* 01:30` | When |
 | `homelab_offsite_keep` | 7 daily, 5 weekly, 12 monthly | restic retention |
 
+## Rebuild without upstreams (ADR 0016)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_git_mirrors` | `[]` | Extra repos to mirror to `/bulk/mirror` (this repo is always mirrored), e.g. `[{name: autonomy, url: ...}]` |
+| `homelab_git_mirror_calendar` | `hourly` | Mirror refresh |
+| `homelab_registry_cache_enabled` | `false` | In-cluster Docker Hub pull-through cache; containerd uses it once Ready and falls back to Docker Hub |
+| `homelab_registry_cache_ip` | `10.43.200.50` | Fixed service address (inside k3s's default service range) |
+| `homelab_registry_cache_size` | `50Gi` | Cache volume on the `bulk` class |
+
+## Change control (ADR 0017)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_repo_mode` | `branch` | `branch`, or `signed-tag`: Flux applies only the highest `vX.Y.Z` tag with a valid OpenPGP signature |
+| `HOMELAB_GIT_SIGNING_KEY_FILE` (env, first run) | none | Your armored OpenPGP public key, for signed-tag mode |
+| `homelab_drift_calendar` | `05:30` daily | Read-only drift check; differences go to ntfy |
+
+## Upgrades, repair limits, drills (ADR 0018)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_k3s_start_limit_burst` / `_interval` | `5` / `1h` | k3s restarts allowed before systemd stops and alerts |
+| `homelab_drill_calendar` | the 15th of Jan, Apr, Jul, Oct, 06:00 | Quarterly restore drill |
+
 ## Container registries (PLACEHOLDER)
 
 | Variable | Default | Meaning |
@@ -126,6 +151,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `platform/components/tenant-quota` | ResourceQuota and LimitRange defaults |
 | `platform/components/expose-private/<mode>` | Expose Services labelled `homelab.io/expose=private` |
 | `platform/components/sso-oidc` | OIDC login at the Gateway (PLACEHOLDER until an identity provider exists) |
+| `platform/components/egress-allowlist` | Egress limited to DNS and the same namespace (agents, untrusted input); add your own allows |
 
 Priority classes for pods: `homelab-platform`, `homelab-ingest`, `homelab-batch`.
 

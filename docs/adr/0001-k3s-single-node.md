@@ -28,3 +28,10 @@ A second machine joins as an **agent** (worker), not as a second server.
 ## Consequences
 Single node means no HA. Recovery relies on backups (DESIGN section 5,
 RUNBOOKS.md). Going HA later means three servers, not two.
+
+## Revisit when
+Three or more machines that should share workloads (HA needs three servers), or k3s operational cost exceeding the benefit of the platform layers.
+
+## Revision history
+- 2026-12-08: decision text edited in place during the design review, before the
+  supersede-only rule (ADR 0021) existed. From now on, changes come as a new ADR.

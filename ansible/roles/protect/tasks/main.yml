@@ -5,6 +5,43 @@
 #   - touches a stamp on success, which the heartbeat checks for freshness, so a backup
 #     that silently stops running also stops the heartbeat.
 
+# ------------------------------------------------------------ deploy manifest (ADR 0018)
+# What is deployed, in one file: copied into every host backup and off-site backup, and
+# shown in the heartbeat. Lets a restore check that it brings back the right state.
+- name: Find the deployed commit
+  ansible.builtin.command: git -c safe.directory='*' -C "{{ protect_repo_dir }}" rev-parse --short=12 HEAD
+  register: protect_commit  # noqa: command-instead-of-module (read-only query)
+  changed_when: false
+  check_mode: false
+
+- name: Find this checkout's repository URL (it is always mirrored)
+  ansible.builtin.command: git -c safe.directory='*' -C "{{ protect_repo_dir }}" remote get-url origin
+  register: protect_origin  # noqa: command-instead-of-module (read-only query)
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Write the deploy manifest
+  ansible.builtin.copy:
+    dest: "{{ protect_stamp_dir }}/deployed.json"
+    content: "{{ protect_manifest | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    protect_manifest:
+      host: "{{ homelab_node_name }}"
+      commit: "{{ protect_commit.stdout }}"
+      repo_mode: "{{ homelab_repo_mode }}"
+      k3s_version: "{{ k3s_version }}"
+      flux_version: "{{ homelab_flux_version }}"
+      exposure: "{{ homelab_exposure }}"
+      lan: "{{ homelab_lan_enabled }}"
+      pools: ["{{ homelab_pool_fast }}", "{{ homelab_pool_bulk }}"]
+      offsite: "{{ homelab_offsite_enabled }}"
+      deployed_at: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+  when: not ansible_check_mode
+
 # ------------------------------------------------------------ fast -> bulk replication
 - name: Install the replication service and timer
   ansible.builtin.copy:
@@ -123,6 +160,8 @@
             EnvironmentFile={{ homelab_state_dir }}/secrets/offsite.env
             Nice=10
             IOSchedulingClass=idle
+            # Put the deploy manifest next to the backups it describes.
+            ExecStartPre=-/bin/cp {{ protect_stamp_dir }}/deployed.json /{{ homelab_pool_bulk }}/backups/MANIFEST.json
             # Create the repository on first use.
             ExecStartPre=/bin/sh -c 'restic cat config >/dev/null 2>&1 || restic init'
             ExecStart=/usr/bin/restic backup --one-file-system --tag homelab {{ homelab_offsite_paths | join(' ') }}
@@ -187,8 +226,9 @@
   notify: Reload systemd
 
 # ------------------------------------------------------------ watchdog (heartbeat)
-# Pings an endpoint on ANOTHER device only when the cluster API is ready, every pool is
-# healthy, and every backup is fresh. Silence is the alert.
+# edge_server's heartbeat protocol (ADR 0019): Kuma push URLs get status=up|down with the
+# reason; other URLs are pinged only while healthy. Down = API not ready, a pool unhealthy
+# or a backup stale.
 - name: Store the heartbeat URL root-only (it usually embeds a token)
   ansible.builtin.copy:
     dest: "{{ homelab_state_dir }}/secrets/heartbeat.env"
@@ -198,6 +238,24 @@
     mode: "0600"
   when: homelab_heartbeat_url | length > 0
   no_log: true
+
+- name: Write the heartbeat checks (not secret)
+  vars:
+    protect_hb_stamps: >-
+      {{ ['replicate.ok:' ~ homelab_freshness_replication_min, 'host-backup.ok:' ~ homelab_freshness_host_backup_min]
+         + (['offsite.ok:' ~ homelab_freshness_offsite_min] if homelab_offsite_enabled | bool else []) }}
+  ansible.builtin.copy:
+    dest: "{{ homelab_state_dir }}/heartbeat.conf"
+    content: |
+      # Managed by Ansible. Read by /usr/local/sbin/homelab-heartbeat.
+      HB_STAMP_DIR={{ protect_stamp_dir }}
+      HB_STAMPS="{{ protect_hb_stamps | join(' ') }}"
+      HB_ETCD_DIR={{ protect_etcd_dir }}
+      HB_ETCD_MIN={{ homelab_freshness_etcd_min }}
+      HB_COMMIT={{ protect_commit.stdout | default('unknown') }}
+    owner: root
+    group: root
+    mode: "0644"
 
 - name: Install the heartbeat service and timer
   ansible.builtin.copy:
@@ -210,24 +268,16 @@
     - name: homelab-heartbeat.service
       content: |
         [Unit]
-        Description=Heartbeat to the external watchdog (only while healthy and backed up)
+        Description=Heartbeat to the off-site monitor (up/down with the reason)
 
         [Service]
         Type=oneshot
         EnvironmentFile={{ homelab_state_dir }}/secrets/heartbeat.env
-        ExecStartPre=/usr/local/bin/k3s kubectl get --raw=/readyz
-        ExecStartPre=/bin/sh -c 'zpool status -x | grep -qx "all pools are healthy"'
-        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/replicate.ok -mmin -{{ homelab_freshness_replication_min }})"'
-        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/host-backup.ok -mmin -{{ homelab_freshness_host_backup_min }})"'
-        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_etcd_dir }} -name "etcd-snapshot-*" -mmin -{{ homelab_freshness_etcd_min }})"'
-        {% if homelab_offsite_enabled | bool %}
-        ExecStartPre=/bin/sh -c 'test -n "$$(find {{ protect_stamp_dir }}/offsite.ok -mmin -{{ homelab_freshness_offsite_min }})"'
-        {% endif %}
-        ExecStart=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${HEARTBEAT_URL}
+        ExecStart=/usr/local/sbin/homelab-heartbeat
     - name: homelab-heartbeat.timer
       content: |
         [Unit]
-        Description=Heartbeat to the external watchdog
+        Description=Heartbeat to the off-site monitor
 
         [Timer]
         OnBootSec=2min
@@ -236,6 +286,124 @@
         [Install]
         WantedBy=timers.target
   when: homelab_heartbeat_url | length > 0
+  notify: Reload systemd
+
+# ------------------------------------------------------------ git mirrors (ADR 0016)
+# git module cannot --mirror; a plain bare clone has no fetch refspec, so the hourly
+# `remote update` would never refresh it.
+- name: Mirror the git repositories to the bulk pool, once  # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: "git clone --mirror {{ item.url }} {{ protect_mirror_dir }}/{{ item.name }}.git"
+    creates: "{{ protect_mirror_dir }}/{{ item.name }}.git/HEAD"
+  loop: "{{ protect_mirrors }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+- name: Install the mirror refresh service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-git-mirror.service
+      content: |
+        [Unit]
+        Description=Refresh the git mirrors on the bulk pool
+        Wants=network-online.target
+        After=network-online.target
+        RequiresMountsFor={{ protect_mirror_dir }}
+        OnFailure=homelab-notify@%n.service
+
+        [Service]
+        Type=oneshot
+        {% for m in protect_mirrors %}
+        ExecStart=/usr/bin/git -C {{ protect_mirror_dir }}/{{ m.name }}.git remote update --prune
+        {% endfor %}
+    - name: homelab-git-mirror.timer
+      content: |
+        [Unit]
+        Description=Refresh the git mirrors
+
+        [Timer]
+        OnCalendar={{ homelab_git_mirror_calendar }}
+        RandomizedDelaySec=10min
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  notify: Reload systemd
+
+# ------------------------------------------------------------ drift check and restore drill
+# Both run a playbook from this checkout. Instance values are always passed (the file is
+# created empty if you have none), so a check never differs from a deploy for that reason.
+- name: Make sure the instance file exists
+  ansible.builtin.copy:
+    dest: "{{ homelab_state_dir }}/instance.yml"
+    content: "---\n{}\n"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+
+- name: Install the drift check and restore drill units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-drift.service
+      content: |
+        [Unit]
+        Description=Read-only check that the host still matches this repository (ansible --check)
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory={{ protect_repo_dir }}
+        Environment=ANSIBLE_CONFIG={{ protect_repo_dir }}/ansible.cfg
+        Environment="HOMELAB_NTFY_TITLE=%H: host drift"
+        ExecStart=/bin/sh -c '\
+          ansible-playbook ansible/playbooks/drift.yml --check --diff \
+            -e @{{ homelab_state_dir }}/instance.yml > {{ homelab_log_dir }}/drift.log 2>&1; \
+          grep -qE "changed=0 +unreachable=0 +failed=0" {{ homelab_log_dir }}/drift.log \
+          || /usr/local/sbin/homelab-ntfy "Host differs from the repository, or the check failed. See {{ homelab_log_dir }}/drift.log"'
+    - name: homelab-drift.timer
+      content: |
+        [Unit]
+        Description=Nightly host drift check
+
+        [Timer]
+        OnCalendar={{ homelab_drift_calendar }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+    - name: homelab-restore-drill.service
+      content: |
+        [Unit]
+        Description=Quarterly restore drill (replica, host backup, etcd, off-site)
+        OnFailure=homelab-notify@%n.service
+
+        [Service]
+        Type=oneshot
+        WorkingDirectory={{ protect_repo_dir }}
+        Environment=ANSIBLE_CONFIG={{ protect_repo_dir }}/ansible.cfg
+        ExecStart=/usr/bin/ansible-playbook ansible/playbooks/restore-drill.yml -e @{{ homelab_state_dir }}/instance.yml
+    - name: homelab-restore-drill.timer
+      content: |
+        [Unit]
+        Description=Quarterly restore drill
+
+        [Timer]
+        OnCalendar={{ homelab_drill_calendar }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
   notify: Reload systemd
 
 # ------------------------------------------------------------ ZFS event notifications
@@ -261,7 +429,8 @@
     enabled: true
     state: started
   loop: >-
-    {{ ['homelab-replicate.timer', 'homelab-host-backup.timer']
+    {{ ['homelab-replicate.timer', 'homelab-host-backup.timer', 'homelab-git-mirror.timer',
+        'homelab-drift.timer', 'homelab-restore-drill.timer']
        + (['homelab-heartbeat.timer'] if homelab_heartbeat_url | length > 0 else [])
        + (['homelab-offsite.timer', 'homelab-offsite-check.timer'] if homelab_offsite_enabled | bool else []) }}
 
@@ -271,6 +440,7 @@
     name: "{{ item }}"
     state: started
   loop: [homelab-replicate.service, homelab-host-backup.service]
+  when: not ansible_check_mode
 
 # The first upload can take hours: start it in the background.
 - name: Start the first off-site backup in the background
@@ -278,7 +448,7 @@
     name: homelab-offsite.service
     state: started
     no_block: true
-  when: homelab_offsite_enabled | bool
+  when: homelab_offsite_enabled | bool and not ansible_check_mode
 
 - name: Remind about the missing watchdog and off-site copy
   ansible.builtin.debug:

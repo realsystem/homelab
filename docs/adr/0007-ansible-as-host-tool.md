@@ -29,3 +29,6 @@ owner wants to avoid shell scripts and home-made Python tools.
 ## Consequences
 `community.general` must be 11.0.0 or newer for the `zpool` module. Pin
 collection versions in `ansible/requirements.yml`.
+
+## Revisit when
+A second host managed by this repo, or Ansible run time above 30 minutes.

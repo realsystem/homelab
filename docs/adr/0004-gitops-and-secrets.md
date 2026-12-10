@@ -22,3 +22,6 @@ Losing the age key means re-creating all secrets. Document key backup in the
 runbooks.
 
 See also: 0008 for how first-run secrets and the age key are bootstrapped.
+
+## Revisit when
+More than one operator, or secrets that must rotate automatically.

@@ -9,7 +9,7 @@
   loop: [/etc/systemd/system/k3s.service.d, /etc/rancher/k3s]
 
 # etcd snapshots and all volumes live on ZFS; never start k3s before the pools are mounted.
-- name: Order k3s after ZFS at boot, and notify if k3s fails
+- name: Order k3s after ZFS at boot, limit restarts, and notify if k3s fails
   ansible.builtin.copy:
     dest: /etc/systemd/system/k3s.service.d/10-homelab-zfs.conf
     content: |
@@ -18,26 +18,21 @@
       After=zfs.target zfs-mount.service
       RequiresMountsFor={{ cluster_etcd_snapshot_dir }}
       OnFailure=homelab-notify@%n.service
+      # Repair limit (ADR 0018): after this many restarts in the interval, stop and alert
+      # instead of restarting forever.
+      StartLimitIntervalSec={{ homelab_k3s_start_limit_interval }}
+      StartLimitBurst={{ homelab_k3s_start_limit_burst }}
     owner: root
     group: root
     mode: "0644"
 
-# Pull-through mirrors and credentials (placeholder until configured).
-- name: Configure container registry mirrors
-  ansible.builtin.copy:
-    dest: /etc/rancher/k3s/registries.yaml
-    content: "{{ {'mirrors': homelab_registry_mirrors, 'configs': homelab_registry_configs} | to_nice_yaml(indent=2) }}"
-    owner: root
-    group: root
-    mode: "0600"
-  when: (homelab_registry_mirrors | length > 0) or (homelab_registry_configs | length > 0)
-  no_log: true
+- name: Check whether k3s is installed yet
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: cluster_k3s_binary
 
-- name: Remove the registry config when none is configured
-  ansible.builtin.file:
-    path: /etc/rancher/k3s/registries.yaml
-    state: absent
-  when: (homelab_registry_mirrors | length == 0) and (homelab_registry_configs | length == 0)
+- name: Container registry mirrors
+  ansible.builtin.include_tasks: registries.yml
 
 - name: Install k3s prerequisites
   ansible.builtin.include_role:

@@ -1,0 +1,19 @@
+---
+- name: Write the host firewall rules
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: nft -c -f %s
+  notify: Apply nftables rules
+
+- name: Enable the firewall at boot
+  ansible.builtin.systemd:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Flush handlers so the firewall is active before anything is exposed
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,7 @@
+---
+# Pull-through cache for Docker Hub (ADR 0016). The bootstrap points containerd at it
+# only after this layer is Ready; containerd falls back to Docker Hub when it is down.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - registry.yaml

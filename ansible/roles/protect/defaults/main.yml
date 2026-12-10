@@ -5,6 +5,7 @@ protect_host_paths:
   - /etc/rancher/k3s/config.yaml
   - /var/lib/rancher/k3s/server/token
   - /etc/netplan/
+  - /var/lib/homelab/
 protect_host_backup_dir: "/{{ homelab_pool_bulk }}/backups/host"
 protect_host_backup_calendar: daily
 protect_replica_target: "{{ homelab_pool_bulk }}/replica/{{ homelab_pool_fast }}-k8s"
@@ -15,3 +16,10 @@ protect_onfailure_units:
   - sanoid.service
   - zfs-zed.service
   - smartmontools.service
+protect_repo_dir: "{{ playbook_dir | dirname | dirname }}"
+protect_mirror_dir: "/{{ homelab_pool_bulk }}/mirror"
+# The repository this deploy runs from is always mirrored; the instance can add more.
+protect_mirrors: >-
+  {{ [{'name': 'homelab', 'url': homelab_repo_url if homelab_repo_url | length > 0 else protect_origin.stdout | default('')}]
+     | selectattr('url', 'truthy') | list
+     + homelab_git_mirrors }}

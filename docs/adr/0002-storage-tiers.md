@@ -39,3 +39,10 @@ switch the app's claims. See RUNBOOKS.md.
 ## Consequences
 A SATA SSD is not required. Capacity upgrades are `zpool replace` on both disks
 of a mirror pair.
+
+## Revisit when
+Bulk pool above 80 % used, a second NVMe installed (mirror the fast pool), or the Phase 2 NAS arriving.
+
+## Revision history
+- 2026-12-08: decision text edited in place during the design review, before the
+  supersede-only rule (ADR 0021) existed. From now on, changes come as a new ADR.

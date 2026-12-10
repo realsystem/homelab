@@ -9,9 +9,15 @@ on:
 permissions:
   contents: read
 
+# Free-plan hygiene (as in the autonomy repo): one run per branch; superseded PR runs stop.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -19,8 +25,27 @@ jobs:
           python-version: "3.13"
       - name: Install tooling
         run: pip install -r requirements-ci.txt
-      - name: Install Ansible collections
-        run: ansible-galaxy collection install --no-cache -r ansible/requirements.yml
+      - name: Vendored collections match the pins and their published checksums (ADR 0016)
+        env:
+          ANSIBLE_CONFIG: ansible.cfg
+        run: |
+          set -euo pipefail
+          declare -A from_git=(
+            [https://github.com/k3s-io/k3s-ansible.git]=k3s.orchestration
+            [https://github.com/artis3n/ansible-collection-tailscale.git]=artis3n.tailscale
+          )
+          yq -o=json '.collections' ansible/requirements.yml | jq -r '.[] | "\(.name) \(.version)"' |
+          while read -r name pinned; do
+            fq="${from_git[$name]:-$name}"
+            dir="ansible/collections/ansible_collections/${fq/./\/}"
+            have=$(jq -r .collection_info.version "$dir/MANIFEST.json")
+            [ "$have" = "${pinned#v}" ] || { echo "$fq: vendored $have, pinned $pinned. Refresh: see CLAUDE.md"; exit 1; }
+            # Docs, tests and CI files may be missing; code Ansible runs must match the manifest.
+            changed=$(ansible-galaxy collection verify --offline "$fq" 2>&1 \
+              | sed -n '/modified content/,$p' | sed 's/^ *//' | grep -E '^(plugins|roles|meta|playbooks)/' || true)
+            [ -z "$changed" ] || { echo "$fq: executable content differs from its manifest:"; echo "$changed"; exit 1; }
+            echo "$fq $have ok"
+          done
       - name: yamllint
         run: yamllint .
       - name: ansible-lint
@@ -30,13 +55,17 @@ jobs:
           for p in ansible/playbooks/*.yml; do
             ansible-playbook --syntax-check "$p"
           done
-      - name: shellcheck the bootstrap shim
-        run: shellcheck deploy
+      - name: shellcheck
+        run: shellcheck deploy lab/lab.sh ansible/roles/base/files/*
 
   manifests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: fluxcd/flux2/action@23dcfe98fe672acdf44ecd9c60cbac41b57f5de8  # v2.10.1
+        with:
+          version: 2.10.1
       - name: Render every cluster and platform directory, substitute sample values, validate
         env:
           HOMELAB_POOL_FAST: fast
@@ -45,11 +74,13 @@ jobs:
           HOMELAB_LAN_GATEWAY_IP: 192.0.2.240
           HOMELAB_PRIVATE_POOL: 198.51.100.224/28
           HOMELAB_LAN_DOMAIN: lab.example.org
+          HOMELAB_REGISTRY_CACHE_IP: 10.43.200.50
         run: |
           set -euo pipefail
           for d in clusters/* $(find platform -name kustomization.yaml -not -path '*/components/*' -exec dirname {} \;); do
             echo "== $d"
-            kubectl kustomize "$d" | envsubst > /tmp/rendered.yaml
+            # flux envsubst understands ${VAR:=default}, like Flux's own substitution.
+            kubectl kustomize "$d" | flux envsubst > /tmp/rendered.yaml
             docker run --rm -i ghcr.io/yannh/kubeconform:v0.7.0 \
               -strict -summary -ignore-missing-schemas \
               -schema-location default \
@@ -72,130 +103,113 @@ jobs:
             echo "$mode ok"
           done
 
-  # Real cluster, real Flux, the PR's own commit. Everything except the ZFS driver and
-  # the host layer (Ansible), which need real disks.
+  # The lab (lab/lab.sh, Autonomy's lab contract): real k3s and Flux, the working tree of
+  # this commit, every platform layer except the ZFS driver; then the verify checks.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      K3S_IMAGE: rancher/k3s:v1.36.7-k3s1
-      K3D_VERSION: v5.8.3
-      DOMAIN: e2e.home.arpa
-      PRIVATE_POOL: 10.200.0.0/28
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: fluxcd/flux2/action@23dcfe98fe672acdf44ecd9c60cbac41b57f5de8  # v2.10.1
-        with:
-          version: 2.10.1
-      - name: Install k3d and age
-        run: |
-          sudo curl -sSfL -o /usr/local/bin/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64"
-          sudo chmod +x /usr/local/bin/k3d
-          sudo apt-get install -y -qq age
-      - name: Create a k3s cluster like the host (no servicelb, no Traefik)
-        run: |
-          k3d cluster create e2e --image "$K3S_IMAGE" --wait \
-            --k3s-arg '--disable=traefik@server:0' --k3s-arg '--disable=servicelb@server:0'
-          kubectl wait node --all --for=condition=Ready --timeout=180s
-      - name: Pick LAN addresses on the k3d Docker network
-        run: |
-          subnet=$(docker network inspect k3d-e2e -f '{{(index .IPAM.Config 0).Subnet}}')
-          prefix=$(echo "$subnet" | cut -d. -f1-2)
-          echo "LAN_POOL=${prefix}.255.200-${prefix}.255.210" >> "$GITHUB_ENV"
-          echo "GATEWAY_IP=${prefix}.255.200" >> "$GITHUB_ENV"
-      - name: Install Flux and the bootstrap objects (what the gitops role creates)
-        env:
-          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          set -euo pipefail
-          flux install
-          age-keygen -o /tmp/age.key 2>/dev/null
-          kubectl -n flux-system create secret generic sops-age --from-file=age.agekey=/tmp/age.key
-          kubectl -n flux-system create secret generic ntfy-address --from-literal=address=http://127.0.0.1:9/ci
-          kubectl -n flux-system create configmap homelab-vars \
-            --from-literal=HOMELAB_POOL_FAST=fast --from-literal=HOMELAB_POOL_BULK=bulk \
-            --from-literal=HOMELAB_EXPOSURE=wireguard --from-literal=HOMELAB_PRIVATE_POOL="$PRIVATE_POOL" \
-            --from-literal=HOMELAB_LAN=https --from-literal=HOMELAB_GATEWAY=enabled \
-            --from-literal=HOMELAB_CERT_MANAGER=enabled --from-literal=HOMELAB_ALERTS=enabled \
-            --from-literal=HOMELAB_LAN_DOMAIN="$DOMAIN" --from-literal=HOMELAB_LAN_POOL="$LAN_POOL" \
-            --from-literal=HOMELAB_LAN_GATEWAY_IP="$GATEWAY_IP"
-          cat <<EOF | kubectl apply -f -
-          apiVersion: source.toolkit.fluxcd.io/v1
-          kind: GitRepository
-          metadata: {name: homelab, namespace: flux-system}
-          spec:
-            interval: 1h
-            url: https://github.com/${{ github.repository }}
-            ref: {branch: "${BRANCH}", commit: "${COMMIT}"}
-          ---
-          apiVersion: kustomize.toolkit.fluxcd.io/v1
-          kind: Kustomization
-          metadata: {name: homelab, namespace: flux-system}
-          spec:
-            interval: 10m
-            retryInterval: 30s
-            timeout: 25m
-            path: ./tests/e2e/cluster
-            prune: true
-            wait: true
-            sourceRef: {kind: GitRepository, name: homelab}
-            decryption: {provider: sops, secretRef: {name: sops-age}}
-            postBuild:
-              substituteFrom: [{kind: ConfigMap, name: homelab-vars}]
-          EOF
-      - name: Wait until every platform layer is Ready
-        run: kubectl -n flux-system wait kustomization/homelab --for=condition=Ready --timeout=25m
-      - name: Deploy the test app
-        run: |
-          kubectl apply -k tests/e2e/app
-          kubectl -n e2e-app rollout status deploy/app --timeout=180s
-      - name: Gateway has the fixed LAN address
-        run: |
-          for i in $(seq 1 30); do
-            ip=$(kubectl -n envoy-gateway-system get gateway lan -o jsonpath='{.status.addresses[0].value}')
-            [ "$ip" = "$GATEWAY_IP" ] && echo "gateway at $ip" && exit 0; sleep 5
-          done
-          echo "gateway address: '$ip', expected $GATEWAY_IP"; exit 1
-      - name: HTTPS through the Gateway, trusted by the internal CA; HTTP redirects
-        run: |
-          set -euo pipefail
-          kubectl -n cert-manager get secret homelab-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/ca.crt
-          for i in $(seq 1 30); do
-            code=$(curl -s -o /tmp/body -w '%{http_code}' --cacert /tmp/ca.crt \
-              --resolve "app.$DOMAIN:443:$GATEWAY_IP" "https://app.$DOMAIN/hostname" || true)
-            [ "$code" = "200" ] && break; sleep 5
-          done
-          test "$code" = "200" || { echo "https status $code"; exit 1; }
-          echo "app answered: $(cat /tmp/body)"
-          test "$(curl -s -o /dev/null -w '%{http_code}' --resolve "app.$DOMAIN:80:$GATEWAY_IP" "http://app.$DOMAIN/")" = "301"
-      - name: Private Service got an address from the WireGuard pool
-        run: |
-          for i in $(seq 1 24); do
-            ip=$(kubectl -n e2e-app get svc app-private -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-            case "$ip" in 10.200.0.0) echo "got the network address .0"; exit 1 ;; 10.200.0.*) echo "private address $ip"; exit 0 ;; esac; sleep 5
-          done
-          echo "private address: '$ip'"; exit 1
-      - name: Network policy blocks other namespaces
-        run: |
-          kubectl create namespace e2e-outside
-          kubectl -n e2e-outside run probe --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.53 \
-            --command -- /agnhost connect app.e2e-app.svc.cluster.local:8080 --timeout=5s
-          kubectl -n e2e-outside wait pod/probe --for=jsonpath='{.status.phase}'=Failed --timeout=90s
-      - name: Priority classes exist
-        run: kubectl get priorityclass homelab-platform homelab-ingest homelab-batch
+      - name: lab up
+        run: lab/lab.sh up
+      - name: lab verify
+        run: lab/lab.sh verify
       - name: Show state on failure
         if: failure()
         run: |
-          flux get all -A || true
-          kubectl get pods -A -o wide || true
-          kubectl get gateway,httproute -A -o wide || true
-          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
-          kubectl -n flux-system logs deploy/kustomize-controller --tail=80 || true
-          kubectl -n flux-system logs deploy/helm-controller --tail=80 || true
+          lab/lab.sh status || true
+          lab/lab.sh logs flux || true
+          lab/lab.sh logs k3s 2>&1 | tail -80 || true
+
+  # Telemetry ingest contract (docs/contracts/telemetry-ingest.md) against a real
+  # VictoriaMetrics behind vmauth, including an outage with a disk-queued client.
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VM_VERSION: v1.158.0
+      HURL_VERSION: 8.1.0
+      TOKEN: conformance-test-token-not-a-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install Hurl
+        run: |
+          curl -sSfLO "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
+          sudo apt-get install -y -qq "./hurl_${HURL_VERSION}_amd64.deb"
+      - name: Start the sink (VictoriaMetrics behind vmauth)
+        run: |
+          set -euo pipefail
+          docker network create conf
+          docker run -d --name vm --network conf "victoriametrics/victoria-metrics:${VM_VERSION}" -retentionPeriod=1y
+          printf 'users:\n  - bearer_token: "%s"\n    url_prefix: "http://vm:8428"\n' "$TOKEN" > /tmp/auth.yml
+          docker run -d --name vmauth --network conf -p 127.0.0.1:8427:8427 -v /tmp/auth.yml:/auth.yml:ro \
+            "victoriametrics/vmauth:${VM_VERSION}" -auth.config=/auth.yml
+          for i in $(seq 1 30); do
+            curl -sf -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/health && break; sleep 2
+          done
+      - name: Hurl suite (auth, line protocol, 12 h backfill, out of order)
+        run: |
+          set -euo pipefail
+          now=$(date +%s); t1=$(( (now - 43200) * 1000 )); t2=$(( t1 + 1000 )); t3=$(( t1 + 2000 ))
+          hurl --test --variable base_url=http://127.0.0.1:8427 --variable token="$TOKEN" \
+            --variable t1_ms=$t1 --variable t3_ms=$t3 \
+            --variable t1_ns=${t1}000000 --variable t2_ns=${t2}000000 --variable t3_ns=${t3}000000 \
+            tests/conformance/ingest/*.hurl
+      - name: Outage and replay (TI-010, TI-032)
+        run: |
+          set -euo pipefail
+          cat > /tmp/scrape.yml <<'EOF'
+          scrape_configs:
+            - job_name: conformance-replay
+              scrape_interval: 2s
+              static_configs:
+                - targets: ["localhost:8429"]
+                  labels: {site: conformance, node: vmagent, source: replay}
+          EOF
+          docker run -d --name vmagent --network conf -v /tmp/scrape.yml:/scrape.yml:ro \
+            "victoriametrics/vmagent:${VM_VERSION}" -promscrape.config=/scrape.yml \
+            -remoteWrite.url=http://vmauth:8427/api/v1/write -remoteWrite.bearerToken="$TOKEN" \
+            -remoteWrite.tmpDataPath=/queue -remoteWrite.flushInterval=1s
+          sleep 20
+          stop=$(date +%s); docker stop vm >/dev/null; echo "sink down at $stop"
+          sleep 40
+          docker start vm >/dev/null; back=$(date +%s); echo "sink back at $back"
+          sleep 30
+          curl -sf -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/internal/force_flush
+          curl -sf -G -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/api/v1/export \
+            --data-urlencode 'match[]=up{job="conformance-replay"}' > /tmp/replay.json
+          jq -e --argjson stop "$stop" --argjson back "$back" '
+            .timestamps as $t
+            | [range(1; $t | length) | $t[.] - $t[. - 1]] as $d
+            | {samples: ($t | length), min_step_ms: ($d | min), max_step_ms: ($d | max),
+               during_outage: ([$t[] | select(. > $stop * 1000 and . < $back * 1000)] | length)}
+            | debug
+            | .min_step_ms > 0 and .max_step_ms <= 5000 and .during_outage >= 15' /tmp/replay.json
+      - name: Show sink logs on failure
+        if: failure()
+        run: for c in vm vmauth vmagent; do echo "== $c"; docker logs --tail 40 "$c" || true; done
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Relative links resolve
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8  # v2.9.0
+        with:
+          args: --offline --no-progress --exclude-path ansible/collections './**/*.md'
+          fail: true
+      - name: Every ADR is in the index and has a "Revisit when" section (ADR 0021)
+        run: |
+          set -euo pipefail
+          for f in docs/adr/[0-9]*.md; do
+            grep -q "$(basename "$f")" docs/adr/README.md || { echo "$f missing from docs/adr/README.md"; exit 1; }
+            grep -q '^## Revisit when' "$f" || { echo "$f has no 'Revisit when' section"; exit 1; }
+          done
 
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -204,3 +218,14 @@ jobs:
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Autonomy's secret scan and SOPS check (ADR-013 there, ADR 0004 here)
+        run: |
+          set -euo pipefail
+          pip install -q "autonomy-core @ git+https://github.com/realsystem/autonomy@8a2c0ed391f57be3096aca261ada49f0eda7596b#subdirectory=core/python"
+          python -m autonomy_core.cli secrets scan ansible/roles ansible/playbooks ansible/inventory \
+            clusters platform docs tests lab deploy --allowlist .secrets-allowlist
+          files=$(git ls-files '*.sops.yaml' '*.sops.yml' '*.sops.json')
+          if [ -n "$files" ]; then python -m autonomy_core.cli secrets check-sops $files; else echo "no SOPS files yet"; fi

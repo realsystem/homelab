@@ -20,3 +20,6 @@ Relates to: 0003
 ## Consequences
 - Devices must trust the internal root once (RUNBOOKS.md).
 - Apps attach HTTPRoutes to the `https` listener; the `http` listener only redirects.
+
+## Revisit when
+A public domain with a DNS API (use a public CA), or an identity provider in place (turn the SSO component on).

@@ -1,7 +1,9 @@
 # Homelab platform: design
 
-Status: draft v2 (after design review). Software side only. Hardware facts below were supplied by the
-owner; items marked **VERIFY** have not been checked on the machine.
+Status: draft v2 (after design review). Evidence tags (ADR 0021): [V] verified by a check,
+[R] external source, [D] decision of this design, [A] assumption, [Q] open question.
+Requirements with ids: [REQUIREMENTS.md](REQUIREMENTS.md). Software side only. Hardware facts below were supplied by the
+owner; items tagged **[A]** have not been checked on the machine.
 
 ## 1. Goals
 
@@ -39,7 +41,7 @@ PCIe slot**, which also holds the OS. No drive bay is spent on it. Existing
 disks are reused as-is; they can be swapped for larger ones later with
 `zpool replace` (section 4).
 
-### Hardware items to VERIFY before installing
+### Hardware assumptions to check before installing [A]
 
 - **NVMe boot on this X10 board.** Older X10 BIOS versions may not boot from
   NVMe. Update to the latest BIOS first. Fallback if it still cannot boot:
@@ -173,6 +175,12 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Alerts and freshness | OnFailure to ntfy, stamps, heartbeat withheld when stale | 0013 |
 | LAN names, HTTPS, SSO | wildcard DNS, internal CA, OIDC at the Gateway | 0014 |
 | Host resilience | memory reservations, priorities, watchdog, UPS, off-site | 0015 |
+| Rebuild without upstreams | vendored collections, git mirrors, registry cache | 0016 |
+| Change control | signed deploy tags, drift reporting | 0017 |
+| Upgrades and recovery | rollback, repair limits, manifests, restore drills | 0018 |
+| Fleet integration | edge_server heartbeat protocol, Autonomy lab contract | 0019 |
+| Role in Autonomy | this host is the home hub; k3s is its runtime | 0020 |
+| Documentation | supersede, revisit, evidence tags, requirement ids | 0021 |
 
 ## 8. Repository layout
 

@@ -228,3 +228,29 @@ spec:
     substituteFrom:
       - kind: ConfigMap
         name: homelab-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: registry-cache
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/registry-cache/${HOMELAB_REGISTRY_CACHE}
+  dependsOn:
+    - name: priority-classes
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-vars

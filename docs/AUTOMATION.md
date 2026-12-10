@@ -54,9 +54,9 @@ What the shim does, in order:
    `/var/log/homelab/deploy.log`. `ansible.cfg` lives at the repo root so
    linters and CI find it.
 
-Verbs map to playbooks and keep the names from the requirements: `check`,
-`site` (init + render + up), `status`, `backup`, `restore`, `migrate-host`,
-`upgrade`, `test`. No logic lives in the shim.
+Verbs map to playbooks: `check`, `site` (default), `status`, `upgrade` (with rollback),
+`drift` (read-only), `restore-drill`. No logic lives in the shim. Collections are vendored,
+so the shim installs only `ansible-core` and `git` from the Ubuntu archive (ADR 0016).
 
 An alternative with no shim at all is documented too:
 `ansible-pull -U <repo> ansible/playbooks/site.yml`.
@@ -168,7 +168,7 @@ Pure assertions, no shell:
 
 ## 9. Installing Ubuntu (the manual part)
 
-Done once, from the USB stick. Menu names may differ slightly: **VERIFY** in the
+Done once, from the USB stick. Menu names may differ slightly [A]: check in the
 installer.
 
 1. Update the Supermicro BIOS first; boot in UEFI mode.
@@ -220,15 +220,17 @@ utility is added only with an ADR saying why.
 
 | Item | State |
 |---|---|
-| `deploy` shim, `ansible.cfg`, pinned collections, instance file loading | written; shellcheck clean |
-| Roles: preflight, base, power, storage, network, cluster, gitops, protect, verify | written; ansible-lint (production profile), yamllint and `--syntax-check` pass |
-| Disk planning, age key checks, firewall for all modes | exercised against simulated inputs; `nft -c` passes |
-| systemd units (backups, heartbeat, notify) | rendered; `systemd-analyze verify` passes |
+| `deploy` shim, `ansible.cfg`, vendored collections (no Galaxy at deploy time) | shellcheck clean; CI checks vendored versions and checksums |
+| Roles: preflight, base, power, storage, network, cluster, gitops, protect, verify | ansible-lint (production profile), yamllint, `--syntax-check` pass |
+| Playbooks: site, check, status, upgrade (with rollback), drift (check mode), restore-drill | syntax-checked; drift and drill run on the host only |
+| Disk planning, age key, production guard, firewall for all modes | exercised against simulated inputs; `nft -c` passes |
+| Notifier and heartbeat utilities | notifier tested against a local listener; heartbeat logic reviewed, runs on the host only |
+| systemd units (backups, heartbeat, mirror, drift, drill, notify) | rendered; `systemd-analyze verify` passes |
 | Flux layers (all variants) and components | rendered and schema-validated in CI |
-| **End-to-end in CI (k3d)**: Flux applies the real layers from the PR commit; HTTPS through the Gateway with the internal CA, HTTP redirect, fixed Gateway IP via MetalLB, private pool assignment, network policy blocking, priority classes | CI job `e2e` |
-| ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic | **not run**: need the real machine (host-layer VM test is a placeholder below) |
-| `backup`, `restore`, `migrate-host`, `test` verbs | not implemented (runbooks written) |
-| Telemetry module and its acceptance tests | not implemented yet |
+| **Lab / e2e (`lab/lab.sh`, Autonomy lab contract)**: k3s + Flux in Docker from the working tree; HTTPS via the Gateway and internal CA, redirect, fixed Gateway IP, WireGuard pool, ingress and egress network policy, registry cache pull-through, priority classes | CI job `e2e` |
+| **Telemetry ingest contract** (auth, line protocol, 12 h backfill, out of order, outage replay with a disk queue) | CI job `conformance` against VictoriaMetrics + vmauth |
+| ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic, signed tags, upgrade rollback | **not run**: need the real machine |
+| Telemetry module itself | not implemented yet (contract and conformance suite exist) |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
 cloud image under QEMU/KVM with four extra virtual disks and runs `./deploy` against it.
