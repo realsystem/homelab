@@ -178,13 +178,14 @@ jobs:
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/internal/force_flush
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 -G -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/api/v1/export \
             --data-urlencode 'match[]=up{job="conformance-replay"}' > /tmp/replay.json
+          # A lost queue leaves a ~40 s hole; allow up to 10 s (a few missed 2 s scrapes around the restart).
           jq -e --argjson stop "$stop" --argjson back "$back" '
             .timestamps as $t
             | [range(1; $t | length) | $t[.] - $t[. - 1]] as $d
             | {samples: ($t | length), min_step_ms: ($d | min), max_step_ms: ($d | max),
                during_outage: ([$t[] | select(. > $stop * 1000 and . < $back * 1000)] | length)}
             | debug
-            | .min_step_ms > 0 and .max_step_ms <= 5000 and .during_outage >= 15' /tmp/replay.json
+            | .min_step_ms > 0 and .max_step_ms <= 10000 and .during_outage >= 15' /tmp/replay.json
       - name: Show sink logs on failure
         if: failure()
         run: for c in vm vmauth vmagent; do echo "== $c"; docker logs --tail 40 "$c" || true; done
