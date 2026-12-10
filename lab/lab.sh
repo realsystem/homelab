@@ -77,7 +77,8 @@ cmd_up() {
   say "installing Flux and pushing the working tree"
   kc get namespace flux-system >/dev/null 2>&1 || flux install >/dev/null
   local commit; commit="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
-  docker run --rm --network "$LAB_NETWORK" -v "$REPO:/src:ro" "$FLUX_IMAGE" push artifact \
+  # root: flux writes its temporary tarball next to --path, and / is not writable for the image's user
+  docker run --rm --user 0:0 --network "$LAB_NETWORK" -v "$REPO:/src:ro" "$FLUX_IMAGE" push artifact \
     "oci://$OCI:5000/homelab:lab" --path=/src --source=lab --revision="lab@sha1:$commit" \
     --ignore-paths=".git/,ansible/collections/" --insecure-registry >/dev/null
 

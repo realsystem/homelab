@@ -132,10 +132,8 @@ jobs:
       TOKEN: conformance-test-token-not-a-secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install Hurl
-        run: |
-          curl -sSfLO "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
-          sudo apt-get install -y -qq "./hurl_${HURL_VERSION}_amd64.deb"
+      - name: Pull Hurl (container image, so no host library dependencies)
+        run: docker pull "ghcr.io/orange-opensource/hurl:${HURL_VERSION}"
       - name: Start the sink (VictoriaMetrics behind vmauth)
         run: |
           set -euo pipefail
@@ -151,10 +149,12 @@ jobs:
         run: |
           set -euo pipefail
           now=$(date +%s); t1=$(( (now - 43200) * 1000 )); t2=$(( t1 + 1000 )); t3=$(( t1 + 2000 ))
-          hurl --test --variable base_url=http://127.0.0.1:8427 --variable token="$TOKEN" \
+          cd tests/conformance
+          docker run --rm --network host -v "$PWD:/t:ro" -w /t "ghcr.io/orange-opensource/hurl:${HURL_VERSION}" \
+            --test --variable base_url=http://127.0.0.1:8427 --variable token="$TOKEN" \
             --variable t1_ms=$t1 --variable t3_ms=$t3 \
             --variable t1_ns=${t1}000000 --variable t2_ns=${t2}000000 --variable t3_ns=${t3}000000 \
-            tests/conformance/ingest/*.hurl
+            ingest/*.hurl
       - name: Outage and replay (TI-010, TI-032)
         run: |
           set -euo pipefail
@@ -224,8 +224,9 @@ jobs:
       - name: Autonomy's secret scan and SOPS check (ADR-013 there, ADR 0004 here)
         run: |
           set -euo pipefail
-          pip install -q "autonomy-core @ git+https://github.com/realsystem/autonomy@8a2c0ed391f57be3096aca261ada49f0eda7596b#subdirectory=core/python"
+          pip install -q "autonomy-core[cli] @ git+https://github.com/realsystem/autonomy@8a2c0ed391f57be3096aca261ada49f0eda7596b#subdirectory=core/python"
           python -m autonomy_core.cli secrets scan ansible/roles ansible/playbooks ansible/inventory \
             clusters platform docs tests lab deploy --allowlist .secrets-allowlist
-          files=$(git ls-files '*.sops.yaml' '*.sops.yml' '*.sops.json')
+          # .sops.yaml at the root is the SOPS config, not an encrypted file
+          files=$(git ls-files '*.sops.yaml' '*.sops.yml' '*.sops.json' | grep -v '^\.sops\.yaml$' || true)
           if [ -n "$files" ]; then python -m autonomy_core.cli secrets check-sops $files; else echo "no SOPS files yet"; fi
