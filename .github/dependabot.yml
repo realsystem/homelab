@@ -1,11 +1,20 @@
 ---
+# Weekly grouped update PRs, at most 3 open per ecosystem (as in the autonomy repo).
+# Ansible collections are vendored: Renovate bumps ansible/requirements.yml, then refresh
+# ansible/collections (CLAUDE.md); CI fails until the vendored copy matches.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      all: {patterns: ["*"]}
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      all: {patterns: ["*"]}

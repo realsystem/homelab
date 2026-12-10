@@ -1,0 +1,47 @@
+#!/bin/sh
+# Heartbeat to the off-site monitor, in edge_server's sender protocol (ops/heartbeat):
+#   Uptime Kuma push URL (contains /api/push/): <url>?status=up|down&msg=<one-line summary>
+#   any other URL (healthchecks...): called only while healthy, so silence is the alert.
+# Down means: the cluster API is not ready, a pool is unhealthy, or a backup is stale.
+# Settings: HEARTBEAT_URL (secret, from the unit's EnvironmentFile) and the non-secret
+# /etc/homelab/heartbeat.conf written by Ansible. --dry-run prints instead of sending.
+set -u
+# shellcheck source=/dev/null
+. /etc/homelab/heartbeat.conf
+
+problems=""
+add() { problems="${problems:+$problems; }$1"; }
+
+/usr/local/bin/k3s kubectl get --raw=/readyz >/dev/null 2>&1 || add "kubernetes API not ready"
+zpool status -x 2>/dev/null | grep -qx "all pools are healthy" \
+  || add "zfs: $(zpool list -H -o name,health 2>/dev/null | tr '\t\n' '  ')"
+for s in $HB_STAMPS; do
+  f="${s%%:*}"; m="${s##*:}"
+  [ -n "$(find "$HB_STAMP_DIR/$f" -mmin "-$m" 2>/dev/null)" ] || add "${f%.ok} backup stale"
+done
+[ -n "$(find "$HB_ETCD_DIR" -name 'etcd-snapshot-*' -mmin "-$HB_ETCD_MIN" 2>/dev/null | head -n 1)" ] \
+  || add "etcd snapshot stale"
+
+if [ -z "$problems" ]; then
+  status=up
+  days=$(( $(cut -d. -f1 /proc/uptime) / 86400 ))
+  pools=$(zpool list -H -o name,cap 2>/dev/null | tr '\t\n' ' ')
+  msg="ok | up ${days} d | ${pools}| commit ${HB_COMMIT}"
+else
+  status=down
+  msg="$problems"
+fi
+
+url="${HEARTBEAT_URL:-}"
+if [ "${1:-}" = "--dry-run" ] || [ -z "$url" ]; then
+  echo "status=$status msg=$msg"
+  exit 0
+fi
+case "$url" in
+  */api/push/*)
+    exec curl -fsS -m 10 --retry 3 -o /dev/null -G \
+      --data-urlencode "status=$status" --data-urlencode "msg=$msg" "${url%%\?*}" ;;
+  *)
+    [ "$status" = up ] || { echo "not sending: $msg" >&2; exit 1; }
+    exec curl -fsS -m 10 --retry 3 -o /dev/null "$url" ;;
+esac

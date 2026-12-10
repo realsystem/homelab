@@ -24,3 +24,6 @@ down, so an outage can go unnoticed for days.
   backup (restic to a target you own) remains an optional later module.
 - SMART warnings that do not yet cause I/O errors are not pushed anywhere until
   the telemetry module scrapes them.
+
+## Revisit when
+A second site that can hold replicas (replace bulk-pool replicas with off-site ZFS replication).

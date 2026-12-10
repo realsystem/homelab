@@ -28,3 +28,6 @@ is owned by IBM; OpenBao is the MPL-2.0 Linux Foundation fork.
 Workloads read ordinary Kubernetes Secrets either way, so adopting OpenBao later
 does not change them. Revisit with a second node, many services needing rotating
 credentials, or an internal CA.
+
+## Revisit when
+More than 10 cells, dynamic credentials, or multiple operators (the same triggers as Autonomy ADR-013).

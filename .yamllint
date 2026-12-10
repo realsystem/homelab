@@ -3,6 +3,7 @@ extends: default
 ignore: |
   .git/
   docs/
+  ansible/collections/
 rules:
   braces:
     min-spaces-inside: 0

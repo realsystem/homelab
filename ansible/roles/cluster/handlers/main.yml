@@ -1,0 +1,9 @@
+---
+# k3s reads registries.yaml only at start. Skipped before k3s is installed: the installer
+# starts it with the file already in place.
+- name: Restart k3s
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+    daemon_reload: true
+  when: cluster_k3s_binary.stat.exists | default(true)

@@ -1,0 +1,544 @@
+{
+ "files": [
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "."
+  },
+  {
+   "chksum_sha256": "9d8a1a7b7fe3ef610e9e329bfef2973c90987038eb449f2475d757652cd925ad",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".ansible-lint"
+  },
+  {
+   "chksum_sha256": "493ceafa6d25ac1cd22a084347502f6201821868f5199fe1b4b628a144ea88f3",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".gitattributes"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": ".github"
+  },
+  {
+   "chksum_sha256": "46b208b7c805de562b03b1adc098924dd7c7d1d82fd938b3c34e5c6e54ec7e88",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".github/PULL_REQUEST_TEMPLATE.md"
+  },
+  {
+   "chksum_sha256": "198e907f4364002999cbf1d565b2867fd44ca25c71de2e8f17c947863e8215a0",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".github/dependabot.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": ".github/workflows"
+  },
+  {
+   "chksum_sha256": "dbb567c44fbbc108c667dd4c65ba3d2ce5f6fb0938e0ff5d4c8ce0ce619310c2",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".github/workflows/build.yml"
+  },
+  {
+   "chksum_sha256": "6235f6646cacdb7d4ec0bf0b7af826a994ec4d350f4e7cb88ecc4a56ff996ceb",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".github/workflows/integration.yml"
+  },
+  {
+   "chksum_sha256": "d60a3e2fc64f560a1b77be766130bfddf8e66c0c780a54ede6ff332969f841db",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".github/workflows/lint.yml"
+  },
+  {
+   "chksum_sha256": "a80b5375a5220eed822dc70fc68a3b22caf893b33fc11345d1dbd1ff3251d76f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".gitignore"
+  },
+  {
+   "chksum_sha256": "59938cbb445b7440d9e053cc9330eb48dfb75cd864aa8983538eee15068ae735",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".yamllint"
+  },
+  {
+   "chksum_sha256": "113294c24ffea1ae4f43bcb2d8875bb20bc06e36273dad8d6fa29033dfdc06b5",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "CHANGELOG.md"
+  },
+  {
+   "chksum_sha256": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "LICENSE"
+  },
+  {
+   "chksum_sha256": "3780449cd2858ffd3b25b3bc359cd51c019d35574a2e6c2332f76c28521adc45",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "README.md"
+  },
+  {
+   "chksum_sha256": "d04a67af48618ba1d67134c3800c54f2a2b6ff9c52357dcece1efb3dc5bee75a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "Vagrantfile"
+  },
+  {
+   "chksum_sha256": "5ca80028430a603dd1a5f46889674f9de2bd348ff9c327e3b6630707d41f0d9f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "ansible.cfg"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "collections"
+  },
+  {
+   "chksum_sha256": "f20d63fdd53c2c292ce380fa830ec0cbaccdb776b656bb6f8dfac9547bd86f4a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "collections/requirements.yml"
+  },
+  {
+   "chksum_sha256": "59068b8f44e3210bf62b4588f0cedc4e305bf2793cc13d0a0189f714d58f7306",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "inventory-sample.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "meta"
+  },
+  {
+   "chksum_sha256": "cec2a5e51d50837a928483bad0c0c5491f5210d331a0f097a42ac1807aabe724",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "meta/runtime.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "playbooks"
+  },
+  {
+   "chksum_sha256": "c30422800c2708e1c6d2cf96d888c08ca072d0bf8caabdaf784d0ca51bb4c046",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "playbooks/reboot.yml"
+  },
+  {
+   "chksum_sha256": "8a06b6c097d4270b603cd2da16c8e0abd66785bfc8bae674dfa9033600ee7f46",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "playbooks/reset.yml"
+  },
+  {
+   "chksum_sha256": "b8e26c013eb6f6234d9080fa765085d6e9be48e1f2cb29db18d91feeb33b3beb",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "playbooks/site.yml"
+  },
+  {
+   "chksum_sha256": "3a9e12f1884cd8e2107fa9904fc37aec4781032e989e8b36ab104342942e4b79",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "playbooks/upgrade.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/airgap"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/airgap/defaults"
+  },
+  {
+   "chksum_sha256": "a3bfd927c1142f6067efa3a4d309f098ed1e145989ce38a67f57122d3a19a746",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/airgap/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/airgap/tasks"
+  },
+  {
+   "chksum_sha256": "0e4d4c4673a3faa00ad814e6c9b2ecc2148919ee7f321b6120f39c3e0eb19ecc",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/airgap/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_agent"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_agent/defaults"
+  },
+  {
+   "chksum_sha256": "7a528742a486a7be7b52226537f5ab22eae5cf01999affeddcd7a5e2f0757a61",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_agent/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_agent/tasks"
+  },
+  {
+   "chksum_sha256": "427100c0547c8e5c3b7482ddbce3993a6b2077e0950e6b52578d84db5fcba2d2",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_agent/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": "66e27c197f580f4d1f3dc607900980f1bf87e75a93dbe441866931723ed4e5be",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_agent/tasks/restart_needed.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_server"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_server/defaults"
+  },
+  {
+   "chksum_sha256": "196912d2c864f3107b3ef937adbee2bf3ccee3b87e4d6422e01e1c285d9477e3",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_server/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_server/tasks"
+  },
+  {
+   "chksum_sha256": "1c5c37bc7301d2a7b65a49cdda814c4bc8220809a207bc3e087ffe12375e5d87",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_server/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": "c9ace222fa91fe0b453c90f4db53b6031cb5580b57131b6516a4295f12a099c1",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_server/tasks/restart_needed.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_upgrade"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_upgrade/defaults"
+  },
+  {
+   "chksum_sha256": "b9c188d22073a2ba9e0af56ef22b39de9fb6bfc0cbb270320e11661e5c827620",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_upgrade/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/k3s_upgrade/tasks"
+  },
+  {
+   "chksum_sha256": "520257c38200e6de730639fb251fcc5e3fd0139fee17546c5355e22b5b860909",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/k3s_upgrade/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/prereq"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/prereq/defaults"
+  },
+  {
+   "chksum_sha256": "a01a46c61b4bfabb512a0dc00d490329058374d1f6c25576658e5ca84f7fc30e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/prereq/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/prereq/tasks"
+  },
+  {
+   "chksum_sha256": "1cc5f750d01c81b9798d011ea876d56121d1d5f501bcab761c4d617e5a452c4f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/prereq/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/prereq/templates"
+  },
+  {
+   "chksum_sha256": "1b75998153067ca3a1eb459a2d94a795d614046a184e51fcca7a5dd0ba1873aa",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/prereq/templates/k3s.nft.j2"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/prereq/vars"
+  },
+  {
+   "chksum_sha256": "ab423eafa4323c6a4cc70de1d68b9fdede3fc63dadadc7428dab0d7aa73c2824",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/prereq/vars/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/raspberrypi"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/raspberrypi/handlers"
+  },
+  {
+   "chksum_sha256": "8596607de70f9b1782bd3dead7f425e487533c347234dd2c899fff128b90999c",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/handlers/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/raspberrypi/tasks"
+  },
+  {
+   "chksum_sha256": "baa6aac3d0ed28534804be8ff5d536df7d6ce576236215621f5120b70acbdd21",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/raspberrypi/tasks/prereq"
+  },
+  {
+   "chksum_sha256": "17a9d15310c39c8190d5a8593f52e652fbd166ac5b2c47ba5ec1f07b5be8ca8f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/Archlinux.yml"
+  },
+  {
+   "chksum_sha256": "cc60f124a7353a1971f0229457048f039bdb2471b9c6fdda3b65d32b9636ca75",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/CentOS.yml"
+  },
+  {
+   "chksum_sha256": "111c7d3689060d49b308b7996d7349c31f02b5fa09be927c39127b6d075f05a1",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/Debian.yml"
+  },
+  {
+   "chksum_sha256": "111c7d3689060d49b308b7996d7349c31f02b5fa09be927c39127b6d075f05a1",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/Raspbian.yml"
+  },
+  {
+   "chksum_sha256": "cc9ce5631439314ecbd98f2b4bd27d194d52c655cf244e8ea1d8e91cab464202",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/Ubuntu.yml"
+  },
+  {
+   "chksum_sha256": "f52d711103d50a437830c6fbcd04fb4bab49a0f82f6d26d1c791c6e8488dd090",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/raspberrypi/tasks/prereq/default.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "tests"
+  },
+  {
+   "chksum_sha256": "3729a18d715febcd9c9e457da394ebe94a873d95b56b53c62aa3418b31513bb6",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "tests/airgap.yml"
+  },
+  {
+   "chksum_sha256": "dfd0bf7a274a6f93831871e5e2202463f8535514815c972e485faeed57e549cd",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "tests/basic.yml"
+  },
+  {
+   "chksum_sha256": "d9830035c3c9a64ae13f7ffc4f12ec4af7dcbf39e1e13b0fe05c9a3a06b6e625",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "tests/external.yml"
+  },
+  {
+   "chksum_sha256": "1c91a4756dee741745a8af9a4e46f51d6b2fa4f6c3dee537eaa0e08306766440",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "tests/ha.yml"
+  },
+  {
+   "chksum_sha256": "09ddd55b2ec31ae983f9bbbf035b7386e62a3030fc022e84ad2c2022ac148ae2",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "tests/notoken.yml"
+  }
+ ],
+ "format": 1
+}

@@ -1,12 +1,99 @@
 ---
-# Upgrade k3s to the pinned k3s_version, then re-verify.
-# The cluster role installs a newer k3s when the installed one is older, writing our
-# own config. (The k3s-io upgrade playbook is not used: it rebuilds config.yaml
-# without our settings.)
-- name: Upgrade k3s
+# Upgrade k3s to the pinned k3s_version with automatic rollback (ADR 0018).
+# Before: etcd snapshot, recursive ZFS snapshot of the fast pool's volumes, a copy of the
+# current k3s binary. After: the full verify role. If anything fails, the old binary is
+# put back, k3s restarted and checked, and you get an alert. Data rollback, if ever
+# needed, is manual from the snapshots taken here (RUNBOOKS.md, "An upgrade went wrong").
+- name: Upgrade k3s with rollback
   hosts: homelab
   gather_facts: true
-  roles:
-    - role: preflight
-    - role: cluster
-    - role: verify
+  vars:
+    upgrade_stamp: "{{ now(utc=true).strftime('%Y%m%d-%H%M%S') }}"
+    upgrade_k3s: /usr/local/bin/k3s
+    upgrade_k3s_previous: /usr/local/bin/k3s.previous
+  pre_tasks:
+    - name: Preflight
+      ansible.builtin.include_role:
+        name: preflight
+
+    - name: Read the running k3s version
+      ansible.builtin.command: "{{ upgrade_k3s }} --version"
+      register: upgrade_from
+      changed_when: false
+
+    - name: Take an etcd snapshot before the upgrade
+      ansible.builtin.command: >-
+        {{ upgrade_k3s }} etcd-snapshot save --name pre-upgrade-{{ upgrade_stamp }}
+        --dir /{{ homelab_pool_bulk }}/backups/etcd
+      changed_when: true
+
+    - name: Snapshot the fast pool's volumes before the upgrade
+      ansible.builtin.command: "zfs snapshot -r {{ homelab_pool_fast }}/k8s@pre-upgrade-{{ upgrade_stamp }}"
+      changed_when: true
+
+    - name: Keep the current k3s binary for rollback
+      ansible.builtin.copy:
+        src: "{{ upgrade_k3s }}"
+        dest: "{{ upgrade_k3s_previous }}"
+        remote_src: true
+        mode: "0755"
+
+  tasks:
+    - name: Upgrade and verify
+      block:
+        - name: Install the pinned k3s version
+          ansible.builtin.include_role:
+            name: cluster
+
+        - name: Verify the platform
+          ansible.builtin.include_role:
+            name: verify
+
+        - name: Report the upgrade
+          ansible.builtin.command:
+            argv:
+              - /usr/local/sbin/homelab-ntfy
+              - "k3s upgraded from {{ upgrade_from.stdout_lines[0] | default('?') }} to {{ k3s_version }}; verification passed."
+          environment:
+            HOMELAB_NTFY_TITLE: "{{ homelab_node_name }}: k3s upgraded"
+          changed_when: false
+
+      rescue:
+        - name: Put the previous k3s binary back
+          ansible.builtin.copy:
+            src: "{{ upgrade_k3s_previous }}"
+            dest: "{{ upgrade_k3s }}"
+            remote_src: true
+            mode: "0755"
+
+        - name: Restart k3s on the previous version
+          ansible.builtin.systemd:
+            name: k3s
+            state: restarted
+
+        - name: Wait for the node after rollback
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ homelab_kubeconfig }}"
+            kind: Node
+            wait: true
+            wait_condition:
+              type: Ready
+              status: "True"
+            wait_timeout: 300
+
+        - name: Alert about the rollback
+          ansible.builtin.command:
+            argv:
+              - /usr/local/sbin/homelab-ntfy
+              - >-
+                Upgrade to {{ k3s_version }} failed at "{{ ansible_failed_task.name }}" and was rolled back to
+                {{ upgrade_from.stdout_lines[0] | default('the previous version') }}. Snapshots: pre-upgrade-{{ upgrade_stamp }}.
+          environment:
+            HOMELAB_NTFY_TITLE: "{{ homelab_node_name }}: k3s UPGRADE ROLLED BACK"
+          changed_when: false
+
+        - name: Fail so the rollback is not mistaken for success
+          ansible.builtin.fail:
+            msg: >-
+              The upgrade failed at "{{ ansible_failed_task.name }}" and k3s was rolled back.
+              Reset k3s_version to the running version before the next deploy.

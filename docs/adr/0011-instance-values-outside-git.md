@@ -26,3 +26,6 @@ changes, more moving parts. Revisit if instance config grows beyond a few values
 ## Consequences
 Instance values are not versioned in Git. Keep a copy of `instance.yml` with the
 age key on your other machine.
+
+## Revisit when
+Instance values growing beyond a few dozen lines, or a second instance; then a private instance repo with a Flux deploy key.

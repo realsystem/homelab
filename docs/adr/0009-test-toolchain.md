@@ -19,3 +19,6 @@ so no test harness code is written by hand.
 ## Consequences
 ZFS, NVMe boot and the real firewall are not provable in containers. Tests
 that need them are marked accordingly until the VM suite exists.
+
+## Revisit when
+A ready-made tool replacing one of the CI shell steps, or the host-layer VM test becoming possible.

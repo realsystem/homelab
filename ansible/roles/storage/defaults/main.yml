@@ -18,6 +18,10 @@ storage_datasets:
   - { name: "{{ homelab_pool_bulk }}/archive", props: {} }
   # Replicas of the fast pool's volumes (received unmounted).
   - { name: "{{ homelab_pool_bulk }}/replica", props: { mountpoint: none, canmount: "off" } }
+  # Bare git mirrors, so the box can be rebuilt without GitHub (ADR 0016).
+  - { name: "{{ homelab_pool_bulk }}/mirror", props: {} }
+  # Scratch space for restore drills (ADR 0018); emptied after each drill.
+  - { name: "{{ homelab_pool_bulk }}/drill", props: {} }
 storage_arc_max_bytes: "{{ (homelab_arc_max_gib | int) * 1073741824 }}"
 storage_snapshot_policy:
   hourly: 36

@@ -78,6 +78,7 @@
     mode: "0755"
   loop:
     - { src: homelab-ntfy, dest: /usr/local/sbin/homelab-ntfy }
+    - { src: homelab-heartbeat, dest: /usr/local/sbin/homelab-heartbeat }
     - { src: smartd-ntfy, dest: /etc/smartmontools/run.d/60homelab-ntfy }
 
 - name: Install the failure-notification unit (used via OnFailure=)
@@ -162,6 +163,7 @@
   ansible.builtin.command: ipmitool chassis status
   register: base_chassis
   changed_when: false
+  check_mode: false  # read-only; later tasks need its output in drift checks
   failed_when: false
   when: base_ipmi.stat.exists and homelab_power_restore_always_on | bool
 
@@ -172,6 +174,16 @@
     - base_ipmi.stat.exists and homelab_power_restore_always_on | bool
     - base_chassis.rc | default(1) == 0
     - base_chassis.stdout is not search('Power Restore Policy\s*:\s*always-on')
+
+- name: Install the public key that signs deploy tags (signed-tag mode, ADR 0017)
+  ansible.builtin.copy:
+    src: "{{ homelab_git_signing_key_source }}"
+    dest: "{{ homelab_state_dir }}/git-signing.asc"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: homelab_git_signing_key_source | length > 0
 
 - name: Load the ZFS kernel module now and at boot
   community.general.modprobe:
@@ -202,6 +214,7 @@
   ansible.builtin.command: swapon --show --noheadings
   register: base_swap
   changed_when: false
+  check_mode: false  # read-only; later tasks need its output in drift checks
 
 - name: Turn swap off
   ansible.builtin.command: swapoff -a

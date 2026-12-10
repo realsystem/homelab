@@ -35,12 +35,17 @@ stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWAR
 | `./deploy check` | read-only preflight |
 | `./deploy` | full bootstrap, idempotent |
 | `./deploy status` | health report |
-| `./deploy upgrade` | upgrade k3s to the pinned version |
+| `./deploy upgrade` | upgrade k3s to the pinned version; rolls back and alerts on failure |
+| `./deploy drift` | read-only check that the host matches the repo (also nightly) |
+| `./deploy restore-drill` | restore every backup into scratch space and check it (also quarterly) |
+| `lab/lab.sh up \| verify \| down` | the platform in Docker on a laptop (Autonomy lab contract) |
 
 ## Docs
 
 - [Design](docs/DESIGN.md), [Automation](docs/AUTOMATION.md), [Config reference](docs/CONFIG.md), [Runbooks](docs/RUNBOOKS.md)
 - [Hardware to buy](docs/HARDWARE.md): UPS, NVMe with power-loss protection, off-site box, spare disk
+- [Requirements](docs/REQUIREMENTS.md), [Telemetry ingest contract](docs/contracts/telemetry-ingest.md), [Conformance suite](tests/conformance/README.md)
+- This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
 - [Decision records](docs/adr/)
 

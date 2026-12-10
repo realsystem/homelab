@@ -3,6 +3,7 @@ profile: production
 exclude_paths:
   - .git/
   - .github/
+  - ansible/collections/
   - clusters/
   - platform/
   - docs/

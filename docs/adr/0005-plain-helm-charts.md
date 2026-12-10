@@ -15,3 +15,6 @@ plain charts wrapped by Kustomize components.
 ## Consequences
 No VMAgent/VMAlert custom resources. If scale ever needs the operator, adopt
 it in a new ADR.
+
+## Revisit when
+More than about 10 VictoriaMetrics components, or a need the plain charts cannot express.

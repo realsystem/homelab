@@ -24,3 +24,6 @@ Status: accepted (UPS and off-site parts are placeholders until the hardware exi
 - Digest pinning and signature verification for every image: charts are pinned by version;
   the effort is not worth it at this scale. Revisit for internet-exposed apps.
 - Mirrored NVMe: needs a second drive and code changes; replication to `bulk` covers it.
+
+## Revisit when
+A UPS or off-site target installed (turn the placeholders on), or memory pressure evictions seen in practice.

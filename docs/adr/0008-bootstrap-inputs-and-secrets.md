@@ -24,3 +24,6 @@ unreadable.
 ## Consequences
 A copy of the age key exists off the box from day one. Losing both the other
 machine's copy and this box means re-creating all SOPS secrets.
+
+## Revisit when
+A hardware key (YubiKey) for age, or a second operator.

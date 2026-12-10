@@ -1,0 +1,789 @@
+{
+ "files": [
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "."
+  },
+  {
+   "chksum_sha256": "30027295931f469972c190e2ae37eff9459c45f07082f3ab52d7bb0904060fae",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".ansible-lint"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": ".config"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": ".config/molecule"
+  },
+  {
+   "chksum_sha256": "f3d5068d68f1da3f5ad28674f5ac46d96fba7aadf0edaebc87ddb9363f274400",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".config/molecule/config.yml"
+  },
+  {
+   "chksum_sha256": "98efd0b55806c655d06db99e8141868100d07213f216f0451256abb7f6e4e0b5",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".envrc.example"
+  },
+  {
+   "chksum_sha256": "0daaeb138714d2edbe32ac4c587055618a5393b323be9922486c4717326fb0f2",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".gitattributes"
+  },
+  {
+   "chksum_sha256": "945e52c6fd3b07251867430da5f95c3ecf654b5e5c8d6404747d76f57c503cc4",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".gitignore"
+  },
+  {
+   "chksum_sha256": "933f75c99f20b13dc2780666d103e648bb2fc2c6dc2484660759bb19090099ca",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".pre-commit-config.yaml"
+  },
+  {
+   "chksum_sha256": "a876e0b10411037a012498b9fe18d9bc1df32ed8b722a13564dc944ddcfd9135",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": ".python-version"
+  },
+  {
+   "chksum_sha256": "9900180d28d001472cbc89603ceab8d89b9aaad27b8f93f56914a72a7ef5980d",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "CODE_OF_CONDUCT.md"
+  },
+  {
+   "chksum_sha256": "2a2944334d6a65038e8adb75edfb9174ccfa1c35bbc3933cee13fdc60531fed3",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "CONTRIBUTING.md"
+  },
+  {
+   "chksum_sha256": "125b1cc083f9ff81278430bc0d0b71e9cc3275f13e501a824312d704d4588a53",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "DEVELOPMENT.md"
+  },
+  {
+   "chksum_sha256": "da955305a4a795e571a3c5ac16695bd1108ab6601cade10e40045da63533bd2f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "LICENSE"
+  },
+  {
+   "chksum_sha256": "b32bb09f751616251df8f60525a344070241f9126fb8660f77c5d6b2d7a486af",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "Makefile"
+  },
+  {
+   "chksum_sha256": "b96ce36d6e291a9173af3fba018fda55b227d45309d8101c238b412d6d44f355",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "README.md"
+  },
+  {
+   "chksum_sha256": "d3d8e4ab60de16358f2ce5f1cc1df6def98a90d5606a76fa0225f35b0bfaf3af",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "ansible.cfg"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule"
+  },
+  {
+   "chksum_sha256": "9944bf765acf9cc3bd6ab15339e2865d8116a7638daf2a33daa5a240787eeee8",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/DEVELOPMENT.md"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-args"
+  },
+  {
+   "chksum_sha256": "6e06b335edd207d2235e3669825ed923fc5d1369c1c5416517244feef489012a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-args/converge.yml"
+  },
+  {
+   "chksum_sha256": "322d32b37b8c2b2691e81fad116d03b8e9fde699d6335147c918dff71ce60ecc",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-args/molecule.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-default"
+  },
+  {
+   "chksum_sha256": "9cbb792ddfb6d111a5e193cd982f35eff4485ae7185c591f37950018c9d3950e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/cleanup.yml"
+  },
+  {
+   "chksum_sha256": "d6ebaf831557fea4c55952a7e4bcd27b32abb9c2eeaa8e055075dc0ccbc4cb20",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/converge.yml"
+  },
+  {
+   "chksum_sha256": "87ef5dfb6c2adcb789506b9bd21ffbcef37a330c5e1c6a9da9ab0b2e98ba047e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/headscale.config.yaml"
+  },
+  {
+   "chksum_sha256": "28bca45e6835e9ff2b60f8c1396665cc04db84c43cc45a2e86ba5d59e263456d",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/init_tailscale_vars.yml"
+  },
+  {
+   "chksum_sha256": "70ee6ddcdc3e8372ffa1fda47b6930b24b548ce08074ab3ed110df22747b9140",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/molecule.yml"
+  },
+  {
+   "chksum_sha256": "25c35b1078cb57e0753370abc2082b817fa3cc645281d7a9fc231b96db80919c",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/prepare.yml"
+  },
+  {
+   "chksum_sha256": "327cb4db4ddcb5b403141dc5bcbdfcdaf6b1fdc8c834f5f1801effcc05ab8c9c",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-default/verify.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-idempotent-up"
+  },
+  {
+   "chksum_sha256": "c4f40e1900d85c7cdee1d93cabec285d1c8ec32df8736f89e1f7d9f87e54552f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-idempotent-up/converge.yml"
+  },
+  {
+   "chksum_sha256": "cabc6d1fce15b12f5b1bf1a035deb5abb9e915ce0a1527a93173bb9565fed461",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-idempotent-up/molecule.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-oauth"
+  },
+  {
+   "chksum_sha256": "df3e7e0118f62e00ff1ecb903dd7cdc4ea1d1e8bc972d6e164ebd84cc12ea042",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-oauth/converge.yml"
+  },
+  {
+   "chksum_sha256": "6332ec3d0c3e9bf4eade07e21b0424b2dfacf75fc565477b22ae56feafa301cc",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-oauth/molecule.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-reinstall"
+  },
+  {
+   "chksum_sha256": "d7592f023cc60269e75e8316f302b3d8fc6fc3234ebcc1a32310346ea77adab2",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-reinstall/converge.yml"
+  },
+  {
+   "chksum_sha256": "ec7a1f6259137b9a5b65acfd4d803ed2fd69546e4469b6f65383a64a2a0c9242",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-reinstall/molecule.yml"
+  },
+  {
+   "chksum_sha256": "327cb4db4ddcb5b403141dc5bcbdfcdaf6b1fdc8c834f5f1801effcc05ab8c9c",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-reinstall/verify.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-skip-authentication"
+  },
+  {
+   "chksum_sha256": "0cfe5993cbc49582df64aa5efd4d6ccdff74c1c1f09c4427f9aff3b1d0074d45",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-skip-authentication/converge.yml"
+  },
+  {
+   "chksum_sha256": "906268a0c42866d3d83af94c5c3a0cf95f54fbb5e00283cbb7c2294ebbf8a369",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-skip-authentication/molecule.yml"
+  },
+  {
+   "chksum_sha256": "43ed0aa776c2816846d82bb0d44c11650095dcee1bcf45799c1228029b601e59",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-skip-authentication/verify.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-state-absent"
+  },
+  {
+   "chksum_sha256": "b4de4b7cf488e3f1e8927cf3809861c6cec4794a7c6ae4d61ea79509aefdf6a0",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-state-absent/converge.yml"
+  },
+  {
+   "chksum_sha256": "218f1138b19b993ec7f476e44b753245affd527543831af677bd9e6e1f7553d3",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-state-absent/molecule.yml"
+  },
+  {
+   "chksum_sha256": "e67a9d38953cc47c0eb20dfc141706c0075d2e1cb7df7030063ea3083e1003dc",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-state-absent/verify.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-state-idempotency"
+  },
+  {
+   "chksum_sha256": "a74b270082c7c4eee4d5e98f4cccf10ed5fa7c1f69fbcc67e8a221cde4ee9056",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-state-idempotency/converge.yml"
+  },
+  {
+   "chksum_sha256": "8024c1699a5a3161d6d039c0a12efc0cec1e44319a0ae9abea2b696b62c45627",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-state-idempotency/molecule.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-strategy-free"
+  },
+  {
+   "chksum_sha256": "9e862975152629bcf91540dce6fd8177c1a24038fa36fb72f74f17fb5f78cf75",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-strategy-free/converge.yml"
+  },
+  {
+   "chksum_sha256": "0d9ad44f6fa65a0cfa0d6b030e369d7a534ff759a47580ff75dd53ae884bd66a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-strategy-free/molecule.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "extensions/molecule/role-machine-update"
+  },
+  {
+   "chksum_sha256": "c1f8933302c4a8e0eb2f075a19b3bed1420c1f3a136b402f96a496e1cfd1ffdf",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-update/converge.yml"
+  },
+  {
+   "chksum_sha256": "84104eba3b0e1ccd8d84204758829c7df4596fddc3133d9971b818374023321e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-update/molecule.yml"
+  },
+  {
+   "chksum_sha256": "6821e0c8e702bc2c67657c077896838de4690df5c134fae735d4a1eb03399d8a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "extensions/molecule/role-machine-update/verify.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "meta"
+  },
+  {
+   "chksum_sha256": "220ac9634d01e8515c0d27c6ba58fa97646ae1ad393d5f8465f1f6c5bd08c140",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "meta/runtime.yml"
+  },
+  {
+   "chksum_sha256": "9addd3b35ac129210d5c7900384ab3ee58c3eb128713d62a8f076a894f79898b",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "pyproject.toml"
+  },
+  {
+   "chksum_sha256": "d412a0323b7c299e392efc735d9279db65746e44d060067f9fade9b60a870d98",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "renovate.json"
+  },
+  {
+   "chksum_sha256": "1a871e5860014f767f9392eb12c6cf12be5417386024818bf0de233a2b299663",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "requirements.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine"
+  },
+  {
+   "chksum_sha256": "c8dec68e784524c15b77682ecc9b3cf12e0545cd09c9aefa00cccdfd866fff26",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/Makefile"
+  },
+  {
+   "chksum_sha256": "947510f2b3e2e7ac6819e50d08586c0d882d934cfe74e63de8b961c9e6975aed",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/README.md"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/defaults"
+  },
+  {
+   "chksum_sha256": "697c8c05d8d99e6972e9d80ab4494eef13c05a626e9303c4df1eea06ca16cf70",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/defaults/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/docs"
+  },
+  {
+   "chksum_sha256": "e6094564b5c07edb2d01743799a452b57a2e2d1d19dcfc57d59a5d02e2b183f0",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/demo.gif"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/docs/images"
+  },
+  {
+   "chksum_sha256": "5af4b14b13e4c463541f646bb0b2aef797b03ed6c3cd6210c832935631523666",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/images/invalid_authkey.png"
+  },
+  {
+   "chksum_sha256": "654218cb2a68a2839e8e787cc6dc058478c98348816b02d397ee0e7d9269595a",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/images/oauth_scopes.png"
+  },
+  {
+   "chksum_sha256": "85bcada66e3523b847b2100c3fd11abdb8db8009240c81165659b0d2e7c6b2dc",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/images/printed_stderr.png"
+  },
+  {
+   "chksum_sha256": "b41c975ba22d639c69ab47b8cd0e0409be16a8cf80e5511adcd2adf4f30c10b8",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/images/printed_stdout.png"
+  },
+  {
+   "chksum_sha256": "18af090016ef282d1eaaf12a88551663345c09f683f8e364f6e747002a0cb7ef",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/docs/images/redacted_authkey.png"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/handlers"
+  },
+  {
+   "chksum_sha256": "e9a0a1b9278dadb5cfc5edbf7b5ef8f2680ecdcda5ad99c34778590afc87e585",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/handlers/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/meta"
+  },
+  {
+   "chksum_sha256": "a6cd1a6824528f07f9e37860b9bb98559fa6188baddf19cb326d0cbbc2bb83d9",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/meta/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/arch"
+  },
+  {
+   "chksum_sha256": "5cb43b94651a6511aeac6dfcebbca6b581e35ba3437204b22288093cae558488",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/arch/install.yml"
+  },
+  {
+   "chksum_sha256": "867367bd9560662f3415762507530946f7058c00b7fdad06c7cca061b45d55d3",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/arch/uninstall.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/centos"
+  },
+  {
+   "chksum_sha256": "697265ee628e7ea566f18c85cb3d2c58d98cd9a15d53887a97c76f83be39a92b",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/centos/install.yml"
+  },
+  {
+   "chksum_sha256": "cda95f99b9aa9dfa6c0ef65bda1e175ed386c3d48d3dc630d8008dcbd248914e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/centos/uninstall.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/debian"
+  },
+  {
+   "chksum_sha256": "bdec62426820b5069dc810dd900799e559012154965c0fdc6890d7ef50fbceae",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/debian/apt-codename.yml"
+  },
+  {
+   "chksum_sha256": "7a4cc2244c41b9282dba3b40ed071ec814bb1f5be57a5e7fbb23455e51d40eed",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/debian/install.yml"
+  },
+  {
+   "chksum_sha256": "914971ce77e6540abcbb122928647bea4be0ebd3f1bd825e55254c3ca7f7ee46",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/debian/uninstall.yml"
+  },
+  {
+   "chksum_sha256": "54e6c5bc15e313742cd92b6b1125fb6a67570d41550e1e2df8988cf3fca0b96c",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/determine_distro_family.yml"
+  },
+  {
+   "chksum_sha256": "9cd489a71870c1034ca09417aeb6a6e103205974cdf56980984332d75851b10b",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/facts.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/fedora"
+  },
+  {
+   "chksum_sha256": "f595a6a04c0b8dd5c6218e13fe877d619e5a3a5bac9328ac62b6635535523a4b",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/fedora/install.yml"
+  },
+  {
+   "chksum_sha256": "6d4afa7c635b49278449d6b301fbb3b11fb69dbc39d7686b00ebe21a3a036b64",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/fedora/systemd.yml"
+  },
+  {
+   "chksum_sha256": "a7db34f724d57172c7db612baa6e6e500055f4aa826852d3dae58e872513398f",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/fedora/uninstall.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/files"
+  },
+  {
+   "chksum_sha256": "076e12ddca7b68615bdaac248b59d35e6c6dbf1c737254402fba7910ab7afc82",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/files/state_readme.md"
+  },
+  {
+   "chksum_sha256": "464ac8550b3555d50e4d46c4cec2da8813eedc90cc9f0cb9c1f6642f6c77f45e",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/install.yml"
+  },
+  {
+   "chksum_sha256": "5b4505f0a26179969e0bbbbb6e53edf6b58b0297ad7d54ff5d1d7737b4990577",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/main.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/opensuse"
+  },
+  {
+   "chksum_sha256": "b87f9a57af907661fa46d284d561170f7cba34643ec4cdd2df277d758ec54492",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/opensuse/install.yml"
+  },
+  {
+   "chksum_sha256": "d360cef27f193afda83c91bf29dcfb59515a97a2fa2522ae7bcd26cda8976efa",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/opensuse/uninstall.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/tasks/templates"
+  },
+  {
+   "chksum_sha256": "1122d117e964b09a566023302aa88fa571f91129e8f36dd3a99cdf78cfc2a638",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/templates/state.j2"
+  },
+  {
+   "chksum_sha256": "a570a9ad0e9846d89a73b75418ce7244488765affc107672869ec1494bcbf526",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/tasks/uninstall.yml"
+  },
+  {
+   "chksum_sha256": null,
+   "chksum_type": null,
+   "format": 1,
+   "ftype": "dir",
+   "name": "roles/machine/vars"
+  },
+  {
+   "chksum_sha256": "53228b0396a2c500e65a7c040d5b69689da3a4b5c81809bc3bcfc1fdef923ab4",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "roles/machine/vars/main.yml"
+  },
+  {
+   "chksum_sha256": "66773f9f7b75f4ffdd804a6122c0b25da95a786f5d188bf55ca1ff585f06ac59",
+   "chksum_type": "sha256",
+   "format": 1,
+   "ftype": "file",
+   "name": "uv.lock"
+  }
+ ],
+ "format": 1
+}

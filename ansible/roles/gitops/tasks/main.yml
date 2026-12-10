@@ -137,6 +137,9 @@
         HOMELAB_LAN_POOL: "{{ homelab_lan_pool }}"
         HOMELAB_LAN_GATEWAY_IP: "{{ homelab_lan_gateway_ip }}"
         HOMELAB_PRIVATE_POOL: "{{ homelab_private_pool }}"
+        HOMELAB_REGISTRY_CACHE: "{{ 'enabled' if homelab_registry_cache_enabled | bool else 'disabled' }}"
+        HOMELAB_REGISTRY_CACHE_IP: "{{ homelab_registry_cache_ip }}"
+        HOMELAB_REGISTRY_CACHE_SIZE: "{{ homelab_registry_cache_size }}"
 
 # ------------------------------------------------------------ Tailscale operator credentials
 - name: Create the tailscale namespace
@@ -168,21 +171,45 @@
   no_log: true
 
 # ------------------------------------------------------------ hand over to Flux
+# signed-tag mode (ADR 0017): Flux applies only the highest vX.Y.Z tag, and only if the tag
+# carries a valid OpenPGP signature from a key you trust. Pushing to GitHub alone, or a
+# merged pull request, then changes nothing on this box until you sign a tag.
+- name: Give Flux the public keys allowed to sign deploy tags
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: git-signing-keys
+        namespace: "{{ gitops_namespace }}"
+      type: Opaque
+      stringData:
+        owner.asc: "{{ lookup('ansible.builtin.file', homelab_state_dir ~ '/git-signing.asc') }}"
+  when: homelab_repo_mode == 'signed-tag'
+
+# Server-side apply, so switching modes removes the fields of the old mode.
 - name: Point Flux at this repository
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
     state: present
+    apply: true
+    server_side_apply:
+      field_manager: homelab-bootstrap
+      force_conflicts: true
     definition:
       apiVersion: source.toolkit.fluxcd.io/v1
       kind: GitRepository
       metadata:
         name: homelab
         namespace: "{{ gitops_namespace }}"
-      spec:
-        interval: "{{ gitops_sync_interval }}"
-        url: "{{ gitops_repo_url }}"
-        ref:
-          branch: "{{ gitops_repo_ref }}"
+      spec: "{{ gitops_source_spec }}"
+  vars:
+    gitops_source_spec: >-
+      {{ {'interval': gitops_sync_interval, 'url': gitops_repo_url}
+         | combine({'ref': {'semver': '*'}, 'verify': {'mode': 'Tag', 'secretRef': {'name': 'git-signing-keys'}}}
+                   if homelab_repo_mode == 'signed-tag' else {'ref': {'branch': gitops_repo_ref}}) }}
 
 - name: Tell Flux what to apply
   kubernetes.core.k8s:
@@ -225,3 +252,52 @@
       type: Ready
       status: "True"
     wait_timeout: "{{ gitops_converge_timeout }}"
+
+# ------------------------------------------------------------ registry cache (ADR 0016)
+# Only now that the cache is Ready is containerd pointed at it (k3s restarts once).
+- name: Switch containerd to the registry cache
+  when: homelab_registry_cache_enabled | bool
+  block:
+    - name: Wait for the registry cache
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        kind: Deployment
+        namespace: registry-cache
+        name: registry-cache
+        wait: true
+        wait_condition:
+          type: Available
+          status: "True"
+        wait_timeout: 600
+
+    - name: Mark the registry cache as active
+      ansible.builtin.file:
+        path: /var/lib/homelab/registry-cache.active
+        state: touch
+        mode: "0644"
+        modification_time: preserve
+        access_time: preserve
+
+    - name: Rewrite the registry configuration with the cache
+      ansible.builtin.include_role:
+        name: cluster
+        tasks_from: registries
+
+    - name: Restart k3s if the configuration changed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for the node after the restart
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        kind: Node
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 300
+
+- name: Stop using the registry cache when it is turned off
+  ansible.builtin.file:
+    path: /var/lib/homelab/registry-cache.active
+    state: absent
+  when: not (homelab_registry_cache_enabled | bool)

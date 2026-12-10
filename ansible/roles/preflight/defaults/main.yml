@@ -11,3 +11,5 @@ preflight_reachability_urls:
   - https://pkgs.tailscale.com
 preflight_k3s_ports: [6443, 10250, 2379, 2380]
 preflight_secrets_dir: "{{ homelab_state_dir }}/secrets"
+# Production guard: values (lowercased) that mean "not set for real".
+preflight_dev_values: "(changeme|change-me|password123|example\\.(com|invalid|org)|\\bdummy\\b)"

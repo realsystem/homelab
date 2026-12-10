@@ -1,5 +1,8 @@
 ---
-# The real platform layers, minus the ZFS storage driver (no ZFS in CI containers).
+# The real platform layers for the lab (lab/lab.sh) and CI, with two differences:
+#   - no ZFS storage driver (containers have no ZFS);
+#   - layers read an OCIRepository (the lab pushes the working tree to an OCI registry,
+#     so uncommitted changes are tested) instead of the GitRepository used on the host.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -19,3 +22,10 @@ patches:
       metadata:
         name: storage-classes
         namespace: flux-system
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+    patch: |-
+      - op: replace
+        path: /spec/sourceRef/kind
+        value: OCIRepository

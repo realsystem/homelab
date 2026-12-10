@@ -26,3 +26,6 @@ checked cluster and pool health but not whether backups were current.
   another box). Losing the box entirely is caught by the second.
 - Until `homelab_ntfy_url` and `homelab_heartbeat_url` are set, failures are only
   logged; the deploy summary says so.
+
+## Revisit when
+More than about 20 alerts per week (alert fatigue: tune or route by severity), or a monitoring stack that can replace the shell notifier.

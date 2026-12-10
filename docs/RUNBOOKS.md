@@ -12,12 +12,73 @@ the default pool names (`fast`, `bulk`).
 | etcd (cluster state) | `/bulk/backups/etcd` | every 6 h | heartbeat withheld after 8 h |
 | Host config, age key, k3s token, instance.yml | `/bulk/backups/host` | daily | heartbeat withheld after 26 h; ntfy on failure |
 | Off-site (restic, when enabled) | your target | daily 01:30, read-back check Sundays | heartbeat withheld after 26 h; ntfy on failure |
+| Git mirrors (this repo and listed ones) | `/bulk/mirror/*.git` | hourly | ntfy on failure |
+| Deploy manifest (commit, versions, modes) | `/var/lib/homelab/deployed.json`, copied into host and off-site backups | every deploy | |
 | Desired state | this Git repo | every commit | |
 
 Keep off the box: the age key, `instance.yml`, and the off-site password.
 
 Check status any time: `systemctl list-timers 'homelab-*'` and
 `ls -l /var/lib/homelab/` (success stamps).
+
+## Recovery targets (ADR 0018)
+
+| Scenario | Target | Proven by |
+|---|---|---|
+| A bulk-pool disk fails | no data loss; swap in under 1 h with a cold spare | ZED alert; this runbook |
+| The NVMe dies | rebuilt in under 2 h; data back to the last hourly replica | this runbook; quarterly drill checks the replica |
+| The whole box is gone | rebuilt on new hardware in under 4 h from off-site copies and owner-held keys | yearly full drill (below) |
+| A bad change | rolled back in minutes (Git revert, ZFS rollback, upgrade rescue) | upgrade rollback path |
+
+## Set up the heartbeat (edge_server's off-site monitor)
+
+The receiver is the Uptime Kuma from `edge_server/ops/monitor` (no second monitor needed).
+1. On the monitor VM, add a push monitor for this host with `ops/monitor/kuma-provision.sh`
+   (or in Kuma's UI); copy its push URL.
+2. Put it in `/etc/homelab/instance.yml` as `homelab_heartbeat_url`, run `sudo ./deploy`.
+3. Check: `sudo /usr/local/sbin/homelab-heartbeat --dry-run` prints `status=up msg=ok | ...`.
+4. Prove it: stop the timer (`sudo systemctl stop homelab-heartbeat.timer`), wait for Kuma's
+   window, confirm the Down message on your phone, start the timer again. An alarm never seen
+   to fire is not an alarm (edge_server's rule).
+
+## Switch to signed deploys (ADR 0017)
+
+1. On your own machine: create or pick an OpenPGP key, export the public part:
+   `gpg --armor --export <key id> > owner.asc`, copy `owner.asc` to the server.
+2. In `/etc/homelab/instance.yml`: `homelab_repo_mode: signed-tag`.
+3. Tag what you want deployed, signed, from your machine: `git tag -s v0.1.0 -m "deploy"`,
+   `git push origin v0.1.0`.
+4. `sudo HOMELAB_GIT_SIGNING_KEY_FILE=owner.asc ./deploy`. From now on Flux applies only the
+   highest signed `vX.Y.Z` tag; merged PRs wait until you sign a new tag.
+5. Check: `kubectl -n flux-system get gitrepository homelab` shows the tag and "verified".
+
+## An upgrade went wrong
+
+`./deploy upgrade` rolls k3s back by itself and alerts ("k3s UPGRADE ROLLED BACK"). Then:
+1. Set `k3s_version` back to the running version (the alert names it) before the next deploy.
+2. If cluster data is damaged too: the upgrade took `fast/k8s@pre-upgrade-<time>` snapshots and
+   an etcd snapshot `pre-upgrade-<time>` in `/bulk/backups/etcd`. Roll a volume back with
+   `zfs rollback fast/k8s/<pvc>@pre-upgrade-<time>` (app scaled to zero). Restore etcd with
+   `k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` (k3s stopped first).
+
+## Rebuild without GitHub (ADR 0016)
+
+The deploy needs only the Ubuntu archive and this repo; collections are vendored.
+1. Get the repo from the mirror: from the old bulk pool (`zpool import bulk`, then
+   `git clone /bulk/mirror/homelab.git`) or from the off-site backup
+   (`restic restore latest --include /bulk/mirror`).
+2. Run the deploy from that checkout. Flux still needs a reachable source for the cluster
+   layers: until GitHub is back, point `homelab_repo_url` at any git host you can reach.
+
+## Yearly full restore drill (manual)
+
+Proves the 4-hour target. On spare hardware (or a VM with four extra disks):
+1. Start a timer. Install Ubuntu as in the README.
+2. Restore `/bulk/backups` from the off-site copy; take `instance.yml` and the age key from
+   your other machine.
+3. `./deploy`, then restore app data (vmrestore, replica snapshots).
+4. Check: Flux layers Ready, apps answer, the heartbeat arrives at the monitor.
+5. Note the time taken and anything missing here.
 
 ## A disk in the bulk pool failed
 
@@ -109,6 +170,11 @@ The root is valid for 10 years; the Gateway certificate renews itself every 90 d
 Run an identity provider as an app (Pocket ID for passkeys, or Authentik), then add the
 `platform/components/sso-oidc` component to apps that should require login. Details in
 the component's kustomization file.
+
+## The quarterly restore drill failed
+
+The ntfy alert names the failed step. Run it by hand to see details:
+`sudo ./deploy restore-drill`. The drill touches only `bulk/drill` and cleans up after itself.
 
 ## Nothing is arriving (no-data triage)
 

@@ -134,6 +134,53 @@
       /etc/homelab/instance.yml, and keep a copy of the password with your age key.
   when: homelab_offsite_enabled | bool
 
+# ------------------------------------------------------------- production guard
+# Refuse values copied unchanged from docs/instance.example.yml ("<...>" placeholders)
+# and well-known dev/default secrets, in every setting that carries a secret or a target.
+- name: Collect values the production guard checks
+  ansible.builtin.set_fact:
+    preflight_guarded:
+      homelab_heartbeat_url: "{{ homelab_heartbeat_url }}"
+      homelab_ntfy_url: "{{ homelab_ntfy_url }}"
+      homelab_ntfy_topic: "{{ homelab_ntfy_topic }}"
+      homelab_offsite_repository: "{{ homelab_offsite_repository }}"
+      homelab_offsite_password: "{{ homelab_offsite_password }}"
+      homelab_lan_pool: "{{ homelab_lan_pool }}"
+      homelab_lan_gateway_ip: "{{ homelab_lan_gateway_ip }}"
+      homelab_wg_peers: "{{ homelab_wg_peers | to_json }}"
+      homelab_registry_configs: "{{ homelab_registry_configs | to_json }}"
+  no_log: true
+
+- name: Refuse placeholders and dev/default secrets
+  ansible.builtin.assert:
+    that:
+      - item.value is not search('<[^<>]+>')
+      - item.value | lower is not search(preflight_dev_values)
+    fail_msg: >-
+      {{ item.key }} still holds a placeholder (<...>) or a dev/default value. Set a real value
+      in /etc/homelab/instance.yml or remove the line.
+    quiet: true
+  loop: "{{ preflight_guarded | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: false
+
+- name: Assert the deploy-tag signing key in signed-tag mode
+  ansible.builtin.assert:
+    that:
+      - homelab_repo_mode in ['branch', 'signed-tag']
+      - >-
+        homelab_repo_mode == 'branch'
+        or (homelab_git_signing_key_source | length > 0)
+        or (homelab_state_dir ~ '/git-signing.asc') is exists
+      - >-
+        homelab_git_signing_key_source | length == 0
+        or lookup('ansible.builtin.file', homelab_git_signing_key_source) is search('-----BEGIN PGP PUBLIC KEY BLOCK-----')
+    fail_msg: >-
+      homelab_repo_mode must be branch or signed-tag. signed-tag needs your OpenPGP public key once:
+      gpg --armor --export <your key id> > owner.asc, then
+      sudo HOMELAB_GIT_SIGNING_KEY_FILE=owner.asc ./deploy
+
 # ------------------------------------------------------------- age key (bring your own)
 - name: Look for an installed age key
   ansible.builtin.stat:

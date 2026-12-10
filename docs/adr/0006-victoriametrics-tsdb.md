@@ -14,3 +14,6 @@ enough for a shared home box.
 ## Consequences
 Retention and cardinality are config, with sizing notes in the docs. Backups use
 `vmbackup` snapshots, not file copies of a live data dir.
+
+## Revisit when
+Ingest above what single-node VictoriaMetrics handles on this box, or a need for clustering.

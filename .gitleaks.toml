@@ -3,6 +3,10 @@ title = "homelab"
 [extend]
 useDefault = true
 
+# Vendored third-party Ansible collections (ADR 0016) contain test fixtures that look like secrets.
+[allowlist]
+paths = ['''^ansible/collections/''']
+
 # Hard rule: the generic core must not name sites, farms or hardware.
 # Specifics belong only in examples/ and on the host (/etc/homelab/instance.yml).
 [[rules]]
@@ -17,8 +21,12 @@ path = '''^(ansible/roles|ansible/playbooks|platform|modules)/'''
 id = "host-address-in-repo"
 description = "Literal IPv4 host address committed outside docs/, examples/ and tests/"
 regex = '''(?:^|[^\d.])((?:\d{1,3}\.){3}\d{1,3})(?:[^\d./]|$)'''
-path = '''^(ansible|platform|modules|clusters)/'''
+path = '''^(ansible/(roles|playbooks|inventory)|platform|modules|clusters)/'''
 
 [[rules.allowlists]]
 description = "Loopback and wildcard addresses are not instance data"
 regexes = ['''127\.0\.0\.1''', '''0\.0\.0\.0''']
+
+[[rules.allowlists]]
+description = "k3s service range (10.43.0.0/16): cluster-internal, same on every instance"
+regexes = ['''10\.43\.\d{1,3}\.\d{1,3}''']

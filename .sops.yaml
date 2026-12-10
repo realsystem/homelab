@@ -1,0 +1,8 @@
+---
+# SOPS rules (ADR 0004). Encrypt secrets for Git with:
+#   sops --encrypt --in-place clusters/<name>/<file>.sops.yaml
+# Replace the recipient with YOUR age public key (age-keygen -y age.key). CI fails on any
+# *.sops.yaml file that is not fully encrypted (autonomy secrets check-sops).
+creation_rules:
+  - path_regex: '.*\.sops\.ya?ml$'
+    age: AGE_PUBLIC_KEY_PLACEHOLDER

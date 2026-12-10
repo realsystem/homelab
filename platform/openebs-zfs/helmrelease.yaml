@@ -7,6 +7,11 @@ metadata:
   namespace: openebs
 spec:
   interval: 30m
+  # Report manual changes to what this release manages (ADR 0017). "warn", not "enabled":
+  # these charts' controllers patch their own webhook certificates at runtime, and
+  # correcting that would break the webhooks.
+  driftDetection:
+    mode: warn
   timeout: 15m
   chart:
     spec:
@@ -22,6 +27,9 @@ spec:
   upgrade:
     remediation:
       retries: 3
+      # A failed upgrade is rolled back to the last working release (ADR 0018).
+      strategy: rollback
+      remediateLastFailure: true
   values:
     engines:
       local:

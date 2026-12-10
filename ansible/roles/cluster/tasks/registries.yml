@@ -1,0 +1,36 @@
+---
+# Registry mirrors for containerd (k3s registries.yaml). Also included by the gitops role
+# once the in-cluster cache is Ready (it leaves the marker file below), so k3s is never
+# pointed at a cache that does not exist yet. containerd falls back to the upstream
+# registry whenever a mirror does not answer.
+- name: Check whether the registry cache has been activated
+  ansible.builtin.stat:
+    path: /var/lib/homelab/registry-cache.active
+  register: cluster_cache_marker
+
+- name: Work out the mirror list
+  ansible.builtin.set_fact:
+    cluster_registry_mirrors: >-
+      {{ homelab_registry_mirrors
+         | combine({'docker.io': {'endpoint': ['http://' ~ homelab_registry_cache_ip ~ ':5000']
+                    + (homelab_registry_mirrors['docker.io']['endpoint'] | default([]))}})
+         if (homelab_registry_cache_enabled | bool and cluster_cache_marker.stat.exists)
+         else homelab_registry_mirrors }}
+
+- name: Write the registry configuration
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/registries.yaml
+    content: "{{ {'mirrors': cluster_registry_mirrors, 'configs': homelab_registry_configs} | to_nice_yaml(indent=2) }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: (cluster_registry_mirrors | length > 0) or (homelab_registry_configs | length > 0)
+  notify: Restart k3s
+  no_log: true
+
+- name: Remove the registry configuration when none is configured
+  ansible.builtin.file:
+    path: /etc/rancher/k3s/registries.yaml
+    state: absent
+  when: (cluster_registry_mirrors | length == 0) and (homelab_registry_configs | length == 0)
+  notify: Restart k3s
