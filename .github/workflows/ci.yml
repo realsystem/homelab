@@ -175,7 +175,7 @@ jobs:
           sleep 40
           docker start vm >/dev/null; back=$(date +%s); echo "sink back at $back"
           sleep 30
-          curl -sSf --retry 10 --retry-all-errors --retry-delay 3 -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/internal/force_flush
+          curl -sSf --retry 10 --retry-all-errors --retry-delay 3 -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/internal/force_flush
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 -G -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8427/api/v1/export \
             --data-urlencode 'match[]=up{job="conformance-replay"}' > /tmp/replay.json
           jq -e --argjson stop "$stop" --argjson back "$back" '

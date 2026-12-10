@@ -10,7 +10,7 @@ conformance_backfill,site=conformance,node=hurl,source=backfill value=2 {{t2_ns}
 HTTP 204
 
 # Make just-written data searchable (VictoriaMetrics; other sinks may answer 404 here).
-GET {{base_url}}/internal/force_flush
+POST {{base_url}}/internal/force_flush
 Authorization: Bearer {{token}}
 HTTP *
 
