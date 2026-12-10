@@ -26,7 +26,7 @@ decision, **[A]** assumption not yet verified.
 |---|---|---|
 | TI-010 | Prometheus remote write: `POST <base>/api/v1/write` (snappy protobuf) | `outage-replay` CI job (vmagent) [V] |
 | TI-011 | InfluxDB line protocol: `POST <base>/write`, nanosecond timestamps unless `precision` says otherwise; metric name `<measurement>_<field>` | `backfill.hurl` [V] |
-| TI-012 | Queries for verification and dashboards: Prometheus query API under `<base>/api/v1/`, raw export under `<base>/api/v1/export` | `backfill.hurl` [V] |
+| TI-012 | Queries for verification and dashboards: Prometheus query API under `<base>/api/v1/`, raw export under `<base>/api/v1/export`; accepted data is readable within 10 s | `backfill.hurl` [V] |
 
 ## 3. Labels
 

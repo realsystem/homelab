@@ -18,6 +18,10 @@ GET {{base_url}}/api/v1/export
 Authorization: Bearer {{token}}
 [QueryStringParams]
 match[]: conformance_backfill_value{site="conformance",source="backfill"}
+# Written data must become readable within 10 s (TI-012); retry until the asserts pass.
+[Options]
+retry: 10
+retry-interval: 1000
 HTTP 200
 [Asserts]
 jsonpath "$.metric.__name__" == "conformance_backfill_value"

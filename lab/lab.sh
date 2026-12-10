@@ -47,6 +47,28 @@ wait_for() {  # wait_for <seconds> <description> <command...>
   done
 }
 
+diag_gateway() {  # printed when the LAN path fails: tells an L2/ARP problem from an Envoy/TLS one
+  local host="app.$HOMELAB_LAN_DOMAIN"
+  say "--- diagnosis: Gateway path"
+  kc get gateway,httproute -A -o wide || true
+  kc -n envoy-gateway-system get svc,pods -o wide || true
+  kc -n e2e-app get certificate,secret,pods -o wide || true
+  kc get events -A --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null | tail -20 || true
+  kc -n metallb-system logs -l app.kubernetes.io/component=speaker --tail=30 2>/dev/null || true
+  say "from the LAN (curl container), verbose:"
+  docker run --rm --network "$LAB_NETWORK" -v "$HOMELAB_CA_FILE:/ca.crt:ro" "$CURL_IMAGE" -sSv --max-time 10 \
+    --cacert /ca.crt --resolve "$host:443:$HOMELAB_GATEWAY_IP" "https://$host/hostname" 2>&1 | tail -25 || true
+  say "from inside the cluster (skips ARP; same Envoy, same certificate):"
+  kc -n default delete pod gwprobe --ignore-not-found >/dev/null 2>&1 || true
+  kc -n default run gwprobe --restart=Never --image="$CURL_IMAGE" --command -- \
+    curl -sSvk --max-time 10 --resolve "$host:443:$HOMELAB_GATEWAY_IP" "https://$host/hostname" >/dev/null 2>&1 || true
+  kc -n default wait pod/gwprobe --for=jsonpath='{.status.phase}'=Succeeded --timeout=60s >/dev/null 2>&1 || true
+  kc -n default logs gwprobe 2>&1 | tail -25 || true
+  say "neighbour table of a LAN container:"
+  docker run --rm --network "$LAB_NETWORK" "$BUSYBOX" sh -c \
+    "ping -c1 -W2 $HOMELAB_GATEWAY_IP >/dev/null 2>&1; ip neigh" || true
+}
+
 cmd_up() {
   mkdir -p "$STATE"
   docker network inspect "$LAB_NETWORK" >/dev/null 2>&1 || docker network create "$LAB_NETWORK" >/dev/null
@@ -139,6 +161,11 @@ EOF
     docker restart "$NODE" >/dev/null
     wait_for 240 "k3s after the restart" docker exec "$NODE" kubectl get --raw=/readyz
     wait_for 240 "the node after the restart" docker exec "$NODE" kubectl wait node --all --for=condition=Ready --timeout=5s
+    # Pods restart with the node; wait for the LAN data path to come back before declaring the lab up.
+    wait_for 300 "the Gateway data plane after the restart" docker exec "$NODE" \
+      kubectl wait deploy --all -n envoy-gateway-system --for=condition=Available --timeout=5s
+    wait_for 300 "MetalLB after the restart" docker exec "$NODE" \
+      kubectl -n metallb-system rollout status ds/metallb-speaker --timeout=5s
   fi
 
   kc -n cert-manager get secret homelab-root-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > "$STATE/ca.crt"
@@ -174,8 +201,12 @@ cmd_verify() {
 
   check "HTTPS through the Gateway, trusted by the internal CA"
   local curl=(docker run --rm --network "$LAB_NETWORK" -v "$HOMELAB_CA_FILE:/ca.crt:ro" "$CURL_IMAGE")
-  wait_for 150 "an HTTPS answer from the test app" "${curl[@]}" -sf --cacert /ca.crt \
-    --resolve "app.$HOMELAB_LAN_DOMAIN:443:$HOMELAB_GATEWAY_IP" "https://app.$HOMELAB_LAN_DOMAIN/hostname"
+  local i=0
+  until "${curl[@]}" -sf --max-time 10 --cacert /ca.crt \
+    --resolve "app.$HOMELAB_LAN_DOMAIN:443:$HOMELAB_GATEWAY_IP" "https://app.$HOMELAB_LAN_DOMAIN/hostname" >/dev/null 2>&1; do
+    i=$((i + 15)); [ "$i" -ge 180 ] && { diag_gateway; die "no HTTPS answer from the test app after 180s"; }
+    sleep 5
+  done
 
   check "plain HTTP redirects to HTTPS"
   [ "$("${curl[@]}" -s -o /dev/null -w '%{http_code}' --resolve "app.$HOMELAB_LAN_DOMAIN:80:$HOMELAB_GATEWAY_IP" \
