@@ -93,8 +93,9 @@
   register: cluster_etcd_snapshots
 
 # The directory comes from etcd-snapshot-dir in the k3s config; passing --dir as well is an error.
+# The name matches the scheduled snapshots (etcd-snapshot-*), which the freshness check and restore drill look for.
 - name: Take a first etcd snapshot
-  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save"
+  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save --name etcd-snapshot"
   changed_when: true
   when: cluster_etcd_snapshots.matched == 0
 
