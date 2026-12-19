@@ -134,6 +134,16 @@ homelab_registry_cache_enabled: false
 homelab_registry_cache_ip: 10.43.200.50  # fixed address in k3s's default service range
 homelab_registry_cache_size: 50Gi
 
+# --- Telemetry ingest sink (ADR 0022, contract: docs/contracts/telemetry-ingest.md) ----
+# VictoriaMetrics behind vmauth. Sites dial in with a bearer token; the sink is reachable only
+# through the chosen homelab_exposure mode. One token per site is generated on the first
+# deploy into /etc/homelab/secrets/telemetry/<site>.token.
+homelab_telemetry_enabled: false
+homelab_telemetry_sites: []             # site names, lowercase [a-z0-9-], e.g. [site-a, site-b]
+homelab_telemetry_storage_class: fast
+homelab_telemetry_size: 100Gi
+homelab_telemetry_retention: 1y         # VictoriaMetrics -retentionPeriod syntax
+
 # --- Change control (ADR 0017) -------------------------------------------------
 # branch:     Flux follows the branch this deploy ran from.
 # signed-tag: Flux follows the highest vX.Y.Z tag and applies it only if it carries a

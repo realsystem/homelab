@@ -260,6 +260,34 @@
     path: /run/reboot-required
   register: verify_reboot
 
+# ------------------------------------------------------------ telemetry sink (ADR 0022)
+- name: Check the telemetry sink is available
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Deployment
+    namespace: telemetry
+    wait: true
+    wait_condition:
+      type: Available
+      status: "True"
+    wait_timeout: 300
+  register: verify_telemetry
+  when: homelab_telemetry_enabled | bool
+
+- name: Assert both telemetry deployments exist
+  ansible.builtin.assert:
+    that: verify_telemetry.resources | map(attribute='metadata.name') | sort == ['victoria-metrics', 'vmauth']
+  when: homelab_telemetry_enabled | bool
+
+- name: Read the ingest Service address
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Service
+    namespace: telemetry
+    name: ingest
+  register: verify_ingest
+  when: homelab_telemetry_enabled | bool
+
 - name: Summary
   ansible.builtin.debug:
     msg:
@@ -268,5 +296,8 @@
       - "SOPS age public key (encrypt secrets for Git with it): {{ gitops_age_public.stdout | default('see ' ~ homelab_state_dir ~ '/age.key') }}"
       - "Exposure: {{ homelab_exposure }}{{ (', WireGuard public key (give it to your sites): ' ~ network_wg_public.stdout) if network_wg_public.stdout is defined else '' }}"
       - "LAN gateway: {{ ('http://' ~ homelab_lan_gateway_ip) if homelab_lan_enabled | bool else 'off' }}"
+      - >-
+        Telemetry: {{ ('on; ingest at ' ~ (verify_ingest.resources[0].status.loadBalancer.ingress[0].ip | default(verify_ingest.resources[0].spec.clusterIP))
+        ~ ':8427; site tokens in ' ~ homelab_state_dir ~ '/secrets/telemetry/') if homelab_telemetry_enabled | bool else 'off' }}
       - "Watchdog: {{ 'on' if homelab_heartbeat_url | length > 0 else 'OFF (set homelab_heartbeat_url)' }}"
       - "Reboot pending: {{ verify_reboot.stat.exists }}"

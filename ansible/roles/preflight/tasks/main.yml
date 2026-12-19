@@ -77,6 +77,17 @@
     that: homelab_exposure in ['tailscale', 'wireguard', 'none']
     fail_msg: "homelab_exposure must be tailscale, wireguard or none (got {{ homelab_exposure }})."
 
+- name: Assert the telemetry sites are valid
+  ansible.builtin.assert:
+    that:
+      - homelab_telemetry_sites | length > 0
+      - homelab_telemetry_sites | unique | length == homelab_telemetry_sites | length
+      - homelab_telemetry_sites | reject('match', '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') | list | length == 0
+    fail_msg: >-
+      homelab_telemetry_enabled needs homelab_telemetry_sites: a list of unique site names made of
+      lowercase letters, digits and dashes, e.g. [site-a, site-b]. One bearer token is created per site.
+  when: homelab_telemetry_enabled | bool
+
 - name: Assert Tailscale credentials are available
   ansible.builtin.assert:
     that:

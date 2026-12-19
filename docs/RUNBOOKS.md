@@ -179,3 +179,31 @@ The ntfy alert names the failed step. Run it by hand to see details:
 ## Nothing is arriving (no-data triage)
 
 To be written with the telemetry module.
+
+## Telemetry sink: connect a site, rotate a token, check data
+
+Setup: set `homelab_telemetry_enabled: true` and `homelab_telemetry_sites: [<site>]` in
+`/etc/homelab/instance.yml`, then `sudo ./deploy`. The summary shows the ingest address.
+
+**Connect a site.** Read its token on the server: `sudo cat /etc/homelab/secrets/telemetry/<site>.token`.
+On the site, run vmagent with a disk queue so it survives outages, and the contract labels:
+
+```
+vmagent -remoteWrite.url=http://<ingest-address>:8427/api/v1/write \
+  -remoteWrite.bearerToken=<token> -remoteWrite.tmpDataPath=/var/lib/vmagent \
+  -remoteWrite.label=site=<site> -remoteWrite.label=node=<node> -remoteWrite.label=source=<source>
+```
+Several `-remoteWrite.url` flags send to a second sink in parallel (for the Phase 2 move).
+
+**Rotate a token.** `sudo rm /etc/homelab/secrets/telemetry/<site>.token && sudo ./deploy`, then
+give the site the new token. vmauth picks up the change within about a minute.
+
+**Remove a site.** Take it out of `homelab_telemetry_sites`, re-run `./deploy`; its token stops working.
+
+**Check data.**
+```
+TOKEN=$(sudo cat /etc/homelab/secrets/telemetry/<site>.token)
+curl -sG -H "Authorization: Bearer $TOKEN" http://<ingest-address>:8427/api/v1/query --data-urlencode 'query=count({site="<site>"})'
+```
+"No data" triage: token (401), the `homelab_exposure` path from the site, the site's vmagent queue
+(`curl localhost:8429/metrics | grep remotewrite_pending`), then `sudo k3s kubectl -n telemetry logs deploy/vmauth`.

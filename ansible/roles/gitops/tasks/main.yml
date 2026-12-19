@@ -112,6 +112,57 @@
   when: homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0
   no_log: true
 
+# ------------------------------------------------------------ Telemetry ingest tokens (ADR 0022)
+# One random token per site, created once and kept in /etc/homelab/secrets/telemetry/ (backed
+# up with the host config, never in Git). Delete a file and re-run to rotate that site's token.
+- name: Create the telemetry namespace
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: telemetry
+  when: homelab_telemetry_enabled | bool
+
+- name: Create the telemetry token directory
+  ansible.builtin.file:
+    path: "{{ homelab_state_dir }}/secrets/telemetry"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: homelab_telemetry_enabled | bool
+
+# The password lookup writes the file on first use and reads it afterwards.
+- name: Create a token for each site
+  ansible.builtin.set_fact:
+    gitops_telemetry_tokens: >-
+      {{ gitops_telemetry_tokens | default({}) | combine({
+           item: lookup('ansible.builtin.password',
+                        homelab_state_dir ~ '/secrets/telemetry/' ~ item ~ '.token chars=ascii_letters,digits length=48')}) }}
+  loop: "{{ homelab_telemetry_sites }}"
+  no_log: true
+  when: homelab_telemetry_enabled | bool
+
+- name: Give vmauth the site tokens
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: vmauth-config
+        namespace: telemetry
+      type: Opaque
+      stringData:
+        auth.yml: "{{ lookup('ansible.builtin.template', 'vmauth.yml.j2') }}"
+        admin.key: "{{ lookup('ansible.builtin.password', homelab_state_dir ~ '/secrets/telemetry/_admin.key chars=ascii_letters,digits length=48') }}"
+  no_log: true
+  when: homelab_telemetry_enabled | bool
+
 - name: Publish settings Flux substitutes into manifests
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -140,6 +191,11 @@
         HOMELAB_REGISTRY_CACHE: "{{ 'enabled' if homelab_registry_cache_enabled | bool else 'disabled' }}"
         HOMELAB_REGISTRY_CACHE_IP: "{{ homelab_registry_cache_ip }}"
         HOMELAB_REGISTRY_CACHE_SIZE: "{{ homelab_registry_cache_size }}"
+        # disabled | none | wireguard | tailscale (the exposure variant of the telemetry layer)
+        HOMELAB_TELEMETRY: "{{ homelab_exposure if homelab_telemetry_enabled | bool else 'disabled' }}"
+        HOMELAB_TELEMETRY_CLASS: "{{ homelab_telemetry_storage_class }}"
+        HOMELAB_TELEMETRY_SIZE: "{{ homelab_telemetry_size }}"
+        HOMELAB_TELEMETRY_RETENTION: "{{ homelab_telemetry_retention }}"
 
 # ------------------------------------------------------------ Tailscale operator credentials
 - name: Create the tailscale namespace

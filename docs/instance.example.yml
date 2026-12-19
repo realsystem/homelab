@@ -41,3 +41,10 @@ homelab_lan_domain: lab.home.arpa
 # homelab_registry_configs:
 #   registry-1.docker.io:
 #     auth: {username: "<user>", password: "<access token>"}
+
+# Telemetry sink (docs/contracts/telemetry-ingest.md). A token per site is created on the
+# first deploy; read it with: sudo cat /etc/homelab/secrets/telemetry/<site>.token
+# homelab_telemetry_enabled: true
+# homelab_telemetry_sites: [site-a, site-b]
+# homelab_telemetry_size: 100Gi
+# homelab_telemetry_retention: 1y

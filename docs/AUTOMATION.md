@@ -230,7 +230,8 @@ utility is added only with an ADR saying why.
 | **Lab / e2e (`lab/lab.sh`, Autonomy lab contract)**: k3s + Flux in Docker from the working tree; HTTPS via the Gateway and internal CA, redirect, fixed Gateway IP, WireGuard pool, ingress and egress network policy, registry cache pull-through, priority classes | CI job `e2e` |
 | **Telemetry ingest contract** (auth, line protocol, 12 h backfill, out of order, outage replay with a disk queue) | CI job `conformance` against VictoriaMetrics + vmauth |
 | ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic, signed tags, upgrade rollback | **not run**: need the real machine |
-| Telemetry module itself | not implemented yet (contract and conformance suite exist) |
+| Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; the host path is not run yet |
+| Telemetry: alerting (stale sources), Grafana, backups, MQTT, client templates | not implemented yet |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
 cloud image under QEMU/KVM with four extra virtual disks and runs `./deploy` against it.

@@ -124,6 +124,18 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_registry_cache_ip` | `10.43.200.50` | Fixed service address (inside k3s's default service range) |
 | `homelab_registry_cache_size` | `50Gi` | Cache volume on the `bulk` class |
 
+## Telemetry sink (ADR 0022)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_telemetry_enabled` | `false` | Run VictoriaMetrics behind vmauth in namespace `telemetry` |
+| `homelab_telemetry_sites` | `[]` | Site names (lowercase letters, digits, dashes). One bearer token per site is made on the first deploy in `/etc/homelab/secrets/telemetry/<site>.token`. Required when enabled |
+| `homelab_telemetry_storage_class` | `fast` | Storage class of the TSDB volume |
+| `homelab_telemetry_size` | `100Gi` | TSDB volume size |
+| `homelab_telemetry_retention` | `1y` | VictoriaMetrics `-retentionPeriod` (a bare number means months) |
+
+The sink is reachable through the `ingest` Service in the exposure mode set by `homelab_exposure`.
+
 ## Change control (ADR 0017)
 
 | Variable | Default | Meaning |
