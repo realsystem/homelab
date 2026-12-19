@@ -62,6 +62,11 @@
       status: "True"
     wait_timeout: 300
   register: cluster_nodes
+  # The API server answers 503 for a short time after k3s starts; the module fails at once
+  # on that instead of waiting, so retry the whole wait.
+  retries: 30
+  delay: 10
+  until: cluster_nodes is succeeded
 
 # The schedule only runs every few hours; take one now so freshness checks and
 # restores have something from day one.
