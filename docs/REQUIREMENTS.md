@@ -46,7 +46,13 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 ## Telemetry ingest
 
 The ingest contract has its own clause ids (TI-xxx) in
-[contracts/telemetry-ingest.md](contracts/telemetry-ingest.md), each proven by the conformance suite.
+[contracts/telemetry-ingest.md](contracts/telemetry-ingest.md), each proven by the conformance suite
+or the lab checks named there.
+
+| Id | Requirement | P | Proven by | Ev. |
+|---|---|---|---|---|
+| HL-050 | The sink runs only when enabled, with one generated token per named site and no secret in Git | M | preflight site check; gitops role token files (mode 0600); gitleaks | [V] |
+| HL-051 | The sink answers only through the private exposure path chosen for the host | M | lab `verify` (private-pool address); host `verify` summary | [V] |
 
 ## Owner attention (Autonomy NFR-020)
 

@@ -1,0 +1,80 @@
+---
+# The only way in: one bearer token per site (Secret vmauth-config, written by the host
+# bootstrap from /etc/homelab/secrets/telemetry/<site>.token), and only the ingest and
+# read paths of the contract. Admin paths (delete, snapshot, ...) are not routed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vmauth
+  namespace: telemetry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vmauth
+  template:
+    metadata:
+      labels:
+        app: vmauth
+        # Reached through the private pool, where kube-proxy rewrites source addresses
+        # (see the tenant-baseline component).
+        homelab.io/external: "true"
+    spec:
+      priorityClassName: homelab-ingest
+      containers:
+        - name: vmauth
+          image: victoriametrics/vmauth:v1.158.0
+          args:
+            - -auth.config=/config/auth.yml
+            - -configCheckInterval=30s
+            - -httpListenAddr=:8427
+            # vmauth's own endpoints (metrics, flags, pprof, reload) need this key as ?authKey=
+            # instead of being open to anyone who can reach the ingest port.
+            - -metricsAuthKey=file:///config/admin.key
+            - -flagsAuthKey=file:///config/admin.key
+            - -pprofAuthKey=file:///config/admin.key
+            - -reloadAuthKey=file:///config/admin.key
+          ports:
+            - name: http
+              containerPort: 8427
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: vmauth-config
+---
+# Labelled for the exposure component of the chosen mode (tailnet, WireGuard or none).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest
+  namespace: telemetry
+  labels:
+    homelab.io/expose: private
+spec:
+  selector:
+    app: vmauth
+  ports:
+    - name: http
+      port: 8427
+      targetPort: http

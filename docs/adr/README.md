@@ -8,7 +8,7 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0002](0002-storage-tiers.md) | NVMe fast pool and HDD bulk pool, ZFS, replication | accepted |
 | [0003](0003-exposure-model.md) | Pluggable private exposure, opt-in LAN gateway | accepted |
 | [0004](0004-gitops-and-secrets.md) | Flux for GitOps, SOPS with age | accepted |
-| [0005](0005-plain-helm-charts.md) | Plain Helm charts for telemetry | accepted |
+| [0005](0005-plain-helm-charts.md) | Plain Helm charts for telemetry | superseded by 0022 (packaging) |
 | [0006](0006-victoriametrics-tsdb.md) | VictoriaMetrics single-node | accepted |
 | [0007](0007-ansible-as-host-tool.md) | Ansible for the host, one POSIX shim | accepted |
 | [0008](0008-bootstrap-inputs-and-secrets.md) | First-run inputs; bring-your-own age key | accepted |
@@ -25,3 +25,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0019](0019-fleet-heartbeat-and-lab-contract.md) | edge_server heartbeat protocol, Autonomy lab contract | accepted |
 | [0020](0020-home-hub-for-autonomy.md) | This host is Autonomy's home hub; k3s is its runtime | accepted |
 | [0021](0021-documentation-discipline.md) | Supersede, revisit, evidence tags, requirement ids | accepted |
+| [0022](0022-telemetry-sink-module.md) | Telemetry sink as plain manifests, per-site tokens | accepted |
