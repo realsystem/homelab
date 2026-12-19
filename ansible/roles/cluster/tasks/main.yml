@@ -43,6 +43,22 @@
   ansible.builtin.set_fact:
     cluster_server_config: "{{ lookup('ansible.builtin.template', 'k3s-config.yaml.j2') }}"
 
+- name: Create the kubelet drop-in directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the kubelet settings
+  ansible.builtin.template:
+    src: kubelet-homelab.conf.j2
+    dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Install and start the k3s server
   ansible.builtin.include_role:
     name: k3s.orchestration.k3s_server
@@ -62,6 +78,11 @@
       status: "True"
     wait_timeout: 300
   register: cluster_nodes
+  # The API server answers 503 for a short time after k3s starts; the module fails at once
+  # on that instead of waiting, so retry the whole wait.
+  retries: 30
+  delay: 10
+  until: cluster_nodes is succeeded
 
 # The schedule only runs every few hours; take one now so freshness checks and
 # restores have something from day one.
@@ -71,8 +92,10 @@
     patterns: "etcd-snapshot-*"
   register: cluster_etcd_snapshots
 
+# The directory comes from etcd-snapshot-dir in the k3s config; passing --dir as well is an error.
+# The name matches the scheduled snapshots (etcd-snapshot-*), which the freshness check and restore drill look for.
 - name: Take a first etcd snapshot
-  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save --dir {{ cluster_etcd_snapshot_dir }}"
+  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save --name etcd-snapshot"
   changed_when: true
   when: cluster_etcd_snapshots.matched == 0
 

@@ -4,6 +4,7 @@ base_packages:
   - smartmontools
   - nvme-cli
   - parted
+  - lvm2
   - gdisk
   - nftables
   - sanoid

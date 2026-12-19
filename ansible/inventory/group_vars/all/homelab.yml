@@ -15,7 +15,10 @@ homelab_log_dir: /var/log/homelab
 homelab_pool_fast: fast
 homelab_pool_bulk: bulk
 homelab_fast_partlabel: homelab-fast
-homelab_fast_min_free_gib: 100          # free, unpartitioned space required on the boot disk
+homelab_fast_min_free_gib: 100          # free space required: unpartitioned on the boot disk, or unallocated in the LVM volume group
+homelab_fast_backing: auto              # auto | partition | lvm. auto: partition if there is room, else an LVM logical volume
+homelab_fast_lv_name: homelab-fast      # logical volume name in the volume group holding /
+homelab_fast_lv_size: 100%FREE          # lvol size syntax, e.g. 200g
 homelab_bulk_disks: auto                # "auto" or a list of /dev/disk/by-id paths
 homelab_bulk_disk_count: 4              # preflight requires exactly this many when auto
 homelab_bulk_min_size_gib: 1000

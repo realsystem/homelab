@@ -191,7 +191,7 @@
   ansible.builtin.assert:
     that: preflight_age_installed.stat.exists or (homelab_age_key_source | length > 0)
     fail_msg: >-
-      No age key. Generate one on ANOTHER machine (age-keygen -o age.key), keep it there,
+      No age key. Generate one on ANOTHER machine (age-keygen -pq=false -o age.key), keep it there,
       copy it here and run: sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy
 
 - name: Read the supplied age key
@@ -217,8 +217,10 @@
         or (preflight_age_current.content | b64decode | regex_search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+$'))
            == (preflight_age_supplied.content | b64decode | regex_search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+$'))
     fail_msg: >-
-      {{ homelab_age_key_source }} is not an age secret key file, or differs from the key already
-      installed in {{ homelab_state_dir }}/age.key. Replacing the key would make existing SOPS
+      {{ homelab_age_key_source }} is not a classic age secret key file, or differs from the key already
+      installed in {{ homelab_state_dir }}/age.key. Newer age-keygen versions make post-quantum keys
+      (AGE-SECRET-KEY-PQ-1...) by default; SOPS support for them is unverified here, so generate a
+      classic one with: age-keygen -pq=false -o age.key. Replacing the key would make existing SOPS
       secrets unreadable; remove the installed key by hand only if you mean it.
   when: homelab_age_key_source | length > 0
 
