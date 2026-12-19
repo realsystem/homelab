@@ -1,0 +1,19 @@
+# Kubelet settings as a drop-in KubeletConfiguration. Newer kubelets reject the matching
+# command-line flags (for example --shutdown-grace-period), so k3s's kubelet-arg cannot carry them.
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+# Keep memory for the OS, k3s and the ZFS cache (which the kubelet counts as used),
+# so a leaking pod is evicted before the node runs out of memory.
+systemReserved:
+  cpu: 500m
+  memory: {{ (homelab_system_reserved_gib | int) + (homelab_arc_max_gib | int) }}Gi
+kubeReserved:
+  cpu: 500m
+  memory: {{ homelab_kube_reserved_gib }}Gi
+evictionHard:
+  memory.available: "{{ homelab_eviction_memory }}"
+  nodefs.available: 10%
+  imagefs.available: 10%
+# Stop pods cleanly when the host shuts down (UPS, patch reboots).
+shutdownGracePeriod: {{ homelab_shutdown_grace }}
+shutdownGracePeriodCriticalPods: 20s

@@ -43,6 +43,22 @@
   ansible.builtin.set_fact:
     cluster_server_config: "{{ lookup('ansible.builtin.template', 'k3s-config.yaml.j2') }}"
 
+- name: Create the kubelet drop-in directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the kubelet settings
+  ansible.builtin.template:
+    src: kubelet-homelab.conf.j2
+    dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-homelab.conf
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Install and start the k3s server
   ansible.builtin.include_role:
     name: k3s.orchestration.k3s_server
