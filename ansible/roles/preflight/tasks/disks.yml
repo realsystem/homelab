@@ -73,7 +73,7 @@
     preflight_lvm_vg: "{{ (preflight_root_vg.stdout | trim) if (preflight_root_vg.rc | default(1)) == 0 else '' }}"
 
 - name: Read the free space in the volume group
-  ansible.builtin.command: "vgs --noheadings --nounits --units g -o vg_free {{ preflight_lvm_vg }}"
+  ansible.builtin.command: "vgs --noheadings --nosuffix --units g -o vg_free {{ preflight_lvm_vg }}"
   register: preflight_vg_free
   changed_when: false
   when: preflight_lvm_vg | length > 0
