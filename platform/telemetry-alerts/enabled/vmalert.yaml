@@ -24,7 +24,7 @@ spec:
             - -rule=/rules/rules.yml
             - -datasource.url=http://victoria-metrics:8428
             - -notifier.url=http://alertmanager:9093
-            - -rule.configCheckInterval=30s
+            - -configCheckInterval=30s
             - -evaluationInterval=1m
             - -httpListenAddr=:8880
           ports:
