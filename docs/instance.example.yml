@@ -48,3 +48,9 @@ homelab_lan_domain: lab.home.arpa
 # homelab_telemetry_sites: [site-a, site-b]
 # homelab_telemetry_size: 100Gi
 # homelab_telemetry_retention: 1y
+# Alert when a source stops reporting (sent to ntfy if homelab_ntfy_url/topic are set):
+# homelab_telemetry_alerts_enabled: true
+# homelab_telemetry_stale_after: 6h
+# homelab_telemetry_offline: [{from: "22:00", to: "06:00", tz: "Europe/Berlin"}]
+# homelab_telemetry_sources:
+#   - {site: site-a, source: solar, stale_after: 30m}

@@ -102,6 +102,18 @@ jobs:
             esac
             echo "$mode ok"
           done
+          kubectl kustomize platform/telemetry-alerts/enabled > /tmp/telemetry-alerts.yaml
+          bare=$(yq 'select(.metadata.namespace == null) | .kind + "/" + .metadata.name' /tmp/telemetry-alerts.yaml)
+          [ -z "$bare" ] || { echo "telemetry-alerts: objects without a namespace: $bare"; exit 1; }
+
+      - name: Stale-source alert rules pass their unit tests
+        run: |
+          set -euo pipefail
+          pip install --quiet jinja2
+          mkdir -p /tmp/vmt
+          curl -fsSL https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.158.0/vmutils-linux-amd64-v1.158.0.tar.gz \
+            | tar -xz -C /tmp/vmt vmalert-tool-prod
+          VMALERT_TOOL=/tmp/vmt/vmalert-tool-prod tests/alerts/run.sh
 
       - name: Telemetry layer variants render, and every object is namespaced
         run: |

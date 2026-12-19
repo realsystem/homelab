@@ -133,6 +133,11 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_telemetry_storage_class` | `fast` | Storage class of the TSDB volume |
 | `homelab_telemetry_size` | `100Gi` | TSDB volume size |
 | `homelab_telemetry_retention` | `1y` | VictoriaMetrics `-retentionPeriod` (a bare number means months) |
+| `homelab_telemetry_alerts_enabled` | `false` | Run vmalert and Alertmanager and alert when a source stops reporting (ADR 0023); sends to ntfy when `homelab_ntfy_url` and `_topic` are set |
+| `homelab_telemetry_stale_after` | `6h` | Silence longer than this counts as stopped (`30m`, `6h`, `1d`) |
+| `homelab_telemetry_stale_for` | `10m` | The condition must hold this long before the alert fires |
+| `homelab_telemetry_offline` | `[]` | Windows when silence is expected: `[{from: "22:00", to: "06:00", tz: "Europe/Berlin"}]`; `tz` defaults to UTC; windows may wrap midnight |
+| `homelab_telemetry_sources` | `[]` | Overrides per source: `{site, node?, source?, stale_after?, offline?}`; `offline: []` means no window for that source |
 
 The sink is reachable through the `ingest` Service in the exposure mode set by `homelab_exposure`.
 

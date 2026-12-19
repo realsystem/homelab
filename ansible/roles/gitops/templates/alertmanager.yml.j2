@@ -1,0 +1,16 @@
+# Written by the gitops role. Webhook to ntfy with its Alertmanager template; resolved
+# notices are sent too.
+route:
+  receiver: "{{ 'ntfy' if (homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0) else 'none' }}"
+  group_by: [alertname, site, node, source]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+receivers:
+  - name: none
+{% if homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0 %}
+  - name: ntfy
+    webhook_configs:
+      - url: "{{ homelab_ntfy_url | regex_replace('/+$', '') }}/{{ homelab_ntfy_topic }}?template=alertmanager"
+        send_resolved: true
+{% endif %}

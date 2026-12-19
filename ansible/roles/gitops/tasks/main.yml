@@ -163,6 +163,37 @@
   no_log: true
   when: homelab_telemetry_enabled | bool
 
+# ------------------------------------------------------------ Stale-source alerts (ADR 0023)
+- name: Give vmalert the stale-source rules
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: vmalert-rules
+        namespace: telemetry
+      type: Opaque
+      stringData:
+        rules.yml: "{{ lookup('ansible.builtin.template', 'vmalert-rules.yml.j2') }}"
+  when: homelab_telemetry_enabled | bool and homelab_telemetry_alerts_enabled | bool
+
+- name: Give Alertmanager its routing to ntfy
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: alertmanager-config
+        namespace: telemetry
+      type: Opaque
+      stringData:
+        alertmanager.yml: "{{ lookup('ansible.builtin.template', 'alertmanager.yml.j2') }}"
+  when: homelab_telemetry_enabled | bool and homelab_telemetry_alerts_enabled | bool
+
 - name: Publish settings Flux substitutes into manifests
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -196,6 +227,7 @@
         HOMELAB_TELEMETRY_CLASS: "{{ homelab_telemetry_storage_class }}"
         HOMELAB_TELEMETRY_SIZE: "{{ homelab_telemetry_size }}"
         HOMELAB_TELEMETRY_RETENTION: "{{ homelab_telemetry_retention }}"
+        HOMELAB_TELEMETRY_ALERTS: "{{ 'enabled' if (homelab_telemetry_enabled | bool and homelab_telemetry_alerts_enabled | bool) else 'disabled' }}"
 
 # ------------------------------------------------------------ Tailscale operator credentials
 - name: Create the tailscale namespace
