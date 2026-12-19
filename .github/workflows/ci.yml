@@ -103,6 +103,16 @@ jobs:
             echo "$mode ok"
           done
 
+      - name: Telemetry layer variants render, and every object is namespaced
+        run: |
+          set -euo pipefail
+          for mode in none wireguard tailscale; do
+            kubectl kustomize "platform/telemetry/$mode" > "/tmp/telemetry-$mode.yaml"
+            bare=$(yq 'select(.kind != "Namespace" and .metadata.namespace == null) | .kind + "/" + .metadata.name' "/tmp/telemetry-$mode.yaml")
+            [ -z "$bare" ] || { echo "$mode: objects without a namespace: $bare"; exit 1; }
+            echo "$mode ok"
+          done
+
   # The lab (lab/lab.sh, Autonomy's lab contract): real k3s and Flux, the working tree of
   # this commit, every platform layer except the ZFS driver; then the verify checks.
   e2e:

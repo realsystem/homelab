@@ -1,0 +1,18 @@
+# Written by the gitops role from homelab_telemetry_sites. One user per site; only the
+# ingest and read paths of the telemetry contract are routed (no admin or delete paths).
+users:
+{% for site in homelab_telemetry_sites %}
+  - bearer_token: "{{ gitops_telemetry_tokens[site] }}"
+    url_map:
+      - src_paths:
+          - /api/v1/write
+          - /write
+          - /api/v1/query
+          - /api/v1/query_range
+          - /api/v1/series
+          - /api/v1/labels
+          - /api/v1/label/[^/]+/values
+          - /api/v1/export
+          - /internal/force_flush
+        url_prefix: http://victoria-metrics:8428
+{% endfor %}

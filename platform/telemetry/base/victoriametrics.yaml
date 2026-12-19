@@ -1,0 +1,89 @@
+---
+# The time-series store (ADR 0006, ADR 0022). Accepts old and out-of-order samples,
+# Prometheus remote write and InfluxDB line protocol. Reachable only through vmauth.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: victoria-metrics
+  namespace: telemetry
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ${HOMELAB_TELEMETRY_CLASS:=fast}
+  resources:
+    requests:
+      storage: ${HOMELAB_TELEMETRY_SIZE:=100Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-metrics
+  namespace: telemetry
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: victoria-metrics
+  template:
+    metadata:
+      labels:
+        app: victoria-metrics
+    spec:
+      priorityClassName: homelab-ingest
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: victoria-metrics
+          image: victoriametrics/victoria-metrics:v1.158.0
+          args:
+            - -storageDataPath=/data
+            - -retentionPeriod=${HOMELAB_TELEMETRY_RETENTION:=1y}
+            - -httpListenAddr=:8428
+          ports:
+            - name: http
+              containerPort: 8428
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          # Runs as the image's user (root): a fresh ZFS dataset is root-owned, and fsGroup is
+          # not honoured by every volume driver. Pod Security "baseline" allows it.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: victoria-metrics
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-metrics
+  namespace: telemetry
+spec:
+  selector:
+    app: victoria-metrics
+  ports:
+    - name: http
+      port: 8428
+      targetPort: http

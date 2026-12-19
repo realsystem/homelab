@@ -24,6 +24,7 @@ TOOLS_IMAGE="alpine:3.22"
 CURL_IMAGE="curlimages/curl:8.11.1"
 AGNHOST="registry.k8s.io/e2e-test-images/agnhost:2.53"
 BUSYBOX="busybox:1.37.0"
+HURL_IMAGE="ghcr.io/orange-opensource/hurl:8.1.0"  # same as the CI conformance job
 DOMAIN="lab.home.arpa"
 PRIVATE_POOL="10.200.0.0/28"
 CACHE_IP="10.43.200.50"
@@ -111,6 +112,19 @@ cmd_up() {
   GATEWAY_IP="$prefix.255.200"
   kc -n flux-system create secret generic sops-age --from-file=age.agekey=/dev/stdin \
     --dry-run=client -o yaml < "$STATE/age.key" | kc apply -f - >/dev/null
+  # Telemetry sink (ADR 0022): what the gitops role writes on the host, with lab values. The
+  # tokens are made once and kept; they protect nothing but this throwaway lab.
+  [ -s "$STATE/telemetry.token" ] || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$STATE/telemetry.token"
+  [ -s "$STATE/telemetry.admin" ] || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$STATE/telemetry.admin"
+  kc create namespace telemetry --dry-run=client -o yaml | kc apply -f - >/dev/null
+  kc -n telemetry create secret generic vmauth-config --dry-run=client -o yaml \
+    --from-literal=admin.key="$(cat "$STATE/telemetry.admin")" \
+    --from-literal=auth.yml="users:
+  - bearer_token: \"$(cat "$STATE/telemetry.token")\"
+    url_map:
+      - src_paths: [/api/v1/write, /write, /api/v1/query, /api/v1/query_range, /api/v1/series, /api/v1/labels, '/api/v1/label/[^/]+/values', /api/v1/export, /internal/force_flush]
+        url_prefix: http://victoria-metrics:8428
+" | kc apply -f - >/dev/null
   kc -n flux-system create secret generic ntfy-address --from-literal=address=http://127.0.0.1:9/lab \
     --dry-run=client -o yaml | kc apply -f - >/dev/null
   kc -n flux-system create configmap homelab-vars --dry-run=client -o yaml \
@@ -120,6 +134,8 @@ cmd_up() {
     --from-literal=HOMELAB_CERT_MANAGER=enabled --from-literal=HOMELAB_ALERTS=enabled \
     --from-literal=HOMELAB_LAN_DOMAIN="$DOMAIN" --from-literal=HOMELAB_LAN_POOL="$prefix.255.200-$prefix.255.210" \
     --from-literal=HOMELAB_LAN_GATEWAY_IP="$GATEWAY_IP" \
+    --from-literal=HOMELAB_TELEMETRY=wireguard --from-literal=HOMELAB_TELEMETRY_CLASS=local-path \
+    --from-literal=HOMELAB_TELEMETRY_SIZE=2Gi --from-literal=HOMELAB_TELEMETRY_RETENTION=1y \
     --from-literal=HOMELAB_REGISTRY_CACHE=enabled --from-literal=HOMELAB_REGISTRY_CACHE_IP="$CACHE_IP" \
     --from-literal=HOMELAB_REGISTRY_CACHE_CLASS=local-path --from-literal=HOMELAB_REGISTRY_CACHE_SIZE=2Gi \
     | kc apply -f - >/dev/null
@@ -239,6 +255,63 @@ cmd_verify() {
     curl -sf "http://$CACHE_IP:5000/v2/_catalog" >/dev/null
   kc -n registry-cache wait pod/catalog --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s >/dev/null
   kc -n registry-cache logs catalog | grep -q 'library/busybox' || die "busybox did not go through the cache"
+
+  check "telemetry: the ingest Service holds a private-pool address, not a LAN one (TI-004)"
+  wait_for 120 "the ingest address" sh -c \
+    "docker exec $NODE kubectl -n telemetry get svc ingest -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -qE '^10\.200\.0\.([1-9]|1[0-4])$'"
+  kc -n telemetry rollout status deploy/victoria-metrics --timeout=180s >/dev/null
+  kc -n telemetry rollout status deploy/vmauth --timeout=180s >/dev/null
+
+  check "telemetry: the conformance suite passes against the in-cluster sink (TI-002, 011, 012, 030, 031)"
+  local now t1 t2 t3 token admin
+  now=$(date +%s); t1=$(( (now - 43200) * 1000 )); t2=$(( t1 + 1000 )); t3=$(( t1 + 2000 ))
+  token="$(cat "$STATE/telemetry.token")"; admin="$(cat "$STATE/telemetry.admin")"
+  kc -n telemetry delete job conformance --ignore-not-found >/dev/null
+  kc -n telemetry delete configmap conformance --ignore-not-found >/dev/null
+  kc -n telemetry create configmap conformance --from-file="$work/tests/conformance/ingest" >/dev/null
+  kc -n telemetry apply -f - >/dev/null <<EOF
+apiVersion: batch/v1
+kind: Job
+metadata: {name: conformance}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: hurl
+          image: $HURL_IMAGE
+          args: [--test, --variable, "base_url=http://ingest:8427", --variable, "token=$token",
+                 --variable, "t1_ms=$t1", --variable, "t3_ms=$t3",
+                 --variable, "t1_ns=${t1}000000", --variable, "t2_ns=${t2}000000", --variable, "t3_ns=${t3}000000",
+                 /t/auth.hurl, /t/backfill.hurl]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+          volumeMounts: [{name: t, mountPath: /t}]
+      volumes: [{name: t, configMap: {name: conformance}}]
+EOF
+  kc -n telemetry wait job/conformance --for=condition=complete --timeout=240s >/dev/null \
+    || { kc -n telemetry logs job/conformance || true; die "the conformance suite failed against the sink"; }
+
+  check "telemetry: admin and delete paths are not routed; vmauth's own endpoints need the admin key"
+  kc -n telemetry delete pod routes --ignore-not-found >/dev/null
+  kc -n telemetry run routes --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    code() { curl -g -s -o /dev/null -w '%{http_code}' \"\$@\"; }
+    [ \"\$(code -X POST -H 'Authorization: Bearer $token' 'http://ingest:8427/api/v1/admin/tsdb/delete_series?match[]=up')\" = 400 ] &&
+    [ \"\$(code -H 'Authorization: Bearer $token' http://ingest:8427/snapshot/create)\" = 400 ] &&
+    [ \"\$(code http://ingest:8427/metrics)\" = 401 ] && [ \"\$(code http://ingest:8427/debug/pprof/)\" = 401 ] &&
+    [ \"\$(code 'http://ingest:8427/metrics?authKey=$admin')\" = 200 ]" >/dev/null
+  kc -n telemetry wait pod/routes --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s >/dev/null \
+    || { kc -n telemetry logs routes || true; die "an admin path is reachable through the ingest port"; }
+
+  check "telemetry: data survives a restart of the TSDB"
+  kc -n telemetry rollout restart deploy/victoria-metrics >/dev/null
+  kc -n telemetry rollout status deploy/victoria-metrics --timeout=180s >/dev/null
+  kc -n telemetry delete pod persist --ignore-not-found >/dev/null
+  kc -n telemetry run persist --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    curl -g -sf --retry 10 --retry-all-errors --retry-delay 3 -H 'Authorization: Bearer $token' \
+      'http://ingest:8427/api/v1/export?match[]=conformance_backfill_value' | grep -q '\"values\":\[1,2,3\]'" >/dev/null
+  kc -n telemetry wait pod/persist --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s >/dev/null \
+    || { kc -n telemetry logs persist || true; die "data did not survive the restart"; }
 
   check "priority classes exist"
   kc get priorityclass homelab-platform homelab-ingest homelab-batch >/dev/null

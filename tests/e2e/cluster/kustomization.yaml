@@ -29,3 +29,14 @@ patches:
       - op: replace
         path: /spec/sourceRef/kind
         value: OCIRepository
+  # No storage-classes layer in the lab (no ZFS): the telemetry volume uses local-path.
+  - target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization
+      name: telemetry
+    patch: |-
+      - op: replace
+        path: /spec/dependsOn
+        value:
+          - name: priority-classes
+          - name: exposure

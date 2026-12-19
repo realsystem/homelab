@@ -19,6 +19,8 @@ decision, **[A]** assumption not yet verified.
 | TI-002 | Every write needs a bearer token (`Authorization: Bearer <token>`). Missing or wrong token: HTTP 401, nothing stored | `auth.hurl` [V] |
 | TI-003 | One token per site, so a site can be revoked alone. Tokens are secrets (`secret://` references or SOPS files), never in Git in plaintext | [D] |
 | TI-004 | The ingest URL is reachable only on the private path (`homelab_exposure`: tailnet or WireGuard), never on a public interface | host `verify` role, lab `verify` [V] |
+| TI-005 | A valid token reaches only the ingest and read paths above. Admin paths (delete, snapshot, TSDB status) are not routed, and the proxy's own metrics, flags and pprof endpoints need an admin key | lab `verify` (route check) [V] |
+| TI-006 | Accepted data survives a restart of the store | lab `verify` (restart check) [V] |
 
 ## 2. Protocols
 

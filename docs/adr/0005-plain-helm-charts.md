@@ -1,6 +1,6 @@
 # 0005: Plain Helm charts for telemetry, not the VictoriaMetrics operator
 
-Status: proposed
+Status: superseded by 0022 (packaging only)
 
 ## Decision
 Deploy victoria-metrics-single, vmauth, vmalert, Grafana and Alertmanager from
