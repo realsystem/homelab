@@ -92,8 +92,9 @@
     patterns: "etcd-snapshot-*"
   register: cluster_etcd_snapshots
 
+# The directory comes from etcd-snapshot-dir in the k3s config; passing --dir as well is an error.
 - name: Take a first etcd snapshot
-  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save --dir {{ cluster_etcd_snapshot_dir }}"
+  ansible.builtin.command: "/usr/local/bin/k3s etcd-snapshot save"
   changed_when: true
   when: cluster_etcd_snapshots.matched == 0
 
