@@ -60,16 +60,53 @@
           * (ansible_facts['devices'][preflight_boot_disk]['sectorsize'] | int)
           / 1073741824) | round(1) }}
 
+# Ubuntu's LVM install usually leaves most of the volume group unallocated. If there is no
+# free space after the last partition, the fast pool can live on a logical volume instead.
+- name: Find the LVM volume group holding /
+  ansible.builtin.command: "lvs --noheadings -o vg_name {{ preflight_root_source.stdout | trim }}"
+  register: preflight_root_vg
+  changed_when: false
+  failed_when: false
+
+- name: Record the volume group name
+  ansible.builtin.set_fact:
+    preflight_lvm_vg: "{{ (preflight_root_vg.stdout | trim) if (preflight_root_vg.rc | default(1)) == 0 else '' }}"
+
+- name: Read the free space in the volume group
+  ansible.builtin.command: "vgs --noheadings --nounits --units g -o vg_free {{ preflight_lvm_vg }}"
+  register: preflight_vg_free
+  changed_when: false
+  when: preflight_lvm_vg | length > 0
+
+- name: Check whether the fast logical volume already exists
+  ansible.builtin.stat:
+    path: "/dev/{{ preflight_lvm_vg }}/{{ homelab_fast_lv_name }}"
+  register: preflight_fast_lv
+  when: preflight_lvm_vg | length > 0
+
+- name: Choose what backs the fast pool (partition | lvm | none)
+  ansible.builtin.set_fact:
+    preflight_fast_vg_free_gib: "{{ (preflight_vg_free.stdout | default('0') | trim | float) if preflight_lvm_vg | length > 0 else 0.0 }}"
+    preflight_fast_backing: >-
+      {%- if preflight_fast_part.stat.exists -%}partition
+      {%- elif preflight_lvm_vg | length > 0 and preflight_fast_lv.stat.exists -%}lvm
+      {%- elif homelab_fast_backing in ['auto', 'partition'] and (preflight_fast_free_gib | float) >= (homelab_fast_min_free_gib | float) -%}partition
+      {%- elif homelab_fast_backing in ['auto', 'lvm'] and preflight_lvm_vg | length > 0
+               and ((preflight_vg_free.stdout | default('0') | trim | float) >= (homelab_fast_min_free_gib | float)) -%}lvm
+      {%- else -%}none
+      {%- endif -%}
+
 - name: Assert the fast pool can be created
   ansible.builtin.assert:
-    that: (preflight_fast_free_gib | float) >= (homelab_fast_min_free_gib | float)
+    that: preflight_fast_backing != 'none'
     fail_msg: >-
-      /dev/{{ preflight_boot_disk }} has {{ preflight_fast_free_gib }} GiB free after the last partition;
-      need {{ homelab_fast_min_free_gib }} GiB. Reinstall Ubuntu leaving the rest of the NVMe unpartitioned
-      (about 100 GB root), or lower homelab_fast_min_free_gib.
-  when:
-    - homelab_pool_fast not in preflight_pool_names
-    - not preflight_fast_part.stat.exists
+      No room for the fast pool (need {{ homelab_fast_min_free_gib }} GiB). /dev/{{ preflight_boot_disk }} has
+      {{ preflight_fast_free_gib }} GiB free after the last partition{{
+        (', and volume group ' ~ preflight_lvm_vg ~ ' has ' ~ preflight_fast_vg_free_gib ~ ' GiB unallocated') if preflight_lvm_vg | length > 0
+        else ', and / is not on LVM' }}.
+      Free up space (leave unpartitioned space on the disk, or unallocated space in the volume group), reinstall
+      Ubuntu with about 100 GB root, or lower homelab_fast_min_free_gib.
+  when: homelab_pool_fast not in preflight_pool_names
 
 # This file runs twice per deploy (preflight, then storage): start from empty lists.
 - name: Reset the disk selection

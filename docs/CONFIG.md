@@ -23,7 +23,10 @@ automatically. For one run you can also pass `-e name=value` (values given with
 |---|---|---|
 | `homelab_pool_fast` / `homelab_pool_bulk` | `fast` / `bulk` | ZFS pool names |
 | `homelab_fast_partlabel` | `homelab-fast` | GPT label of the NVMe partition backing `fast` |
-| `homelab_fast_min_free_gib` | `100` | Free space required after the last partition on the boot disk |
+| `homelab_fast_min_free_gib` | `100` | Free space required: unpartitioned after the last partition on the boot disk, or unallocated in the LVM volume group holding `/` |
+| `homelab_fast_backing` | `auto` | `auto`, `partition` or `lvm`. `auto` uses a partition if there is room, else a logical volume in the volume group of `/` |
+| `homelab_fast_lv_name` | `homelab-fast` | Logical volume name when the fast pool lives on LVM |
+| `homelab_fast_lv_size` | `100%FREE` | Size of that logical volume (`lvol` syntax, for example `200g`) |
 | `homelab_bulk_disks` | `auto` | `auto` = rotational, non-removable, non-USB disks other than the boot disk, at least `homelab_bulk_min_size_gib`; or an explicit list of `/dev/disk/by-id` paths |
 | `homelab_bulk_disk_count` | `4` | Disks the run must find; any other count stops the run |
 | `homelab_bulk_min_size_gib` | `1000` | Auto-selection ignores smaller disks |

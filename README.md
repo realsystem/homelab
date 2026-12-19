@@ -8,9 +8,10 @@ Status: host layer and platform written, **not yet run on hardware**. See
 
 ## Quickstart
 
-1. On your other machine: `age-keygen -o age.key`. Keep it there; copy it to the server.
+1. On your other machine: `age-keygen -pq=false -o age.key` (classic key; newer age versions default to post-quantum keys, which this setup does not accept). Keep it there; copy it to the server.
 2. Install Ubuntu Server 26.04 LTS in UEFI mode on the NVMe only: 1 GB ESP, about
-   100 GB root, **leave the rest unpartitioned**. Do not touch the HDDs. Enable
+   100 GB root, **leave the rest unpartitioned**. With the LVM option, leave at least 100 GB
+   unallocated in the volume group instead; the deploy then puts the fast pool on a logical volume. Do not touch the HDDs. Enable
    OpenSSH with your key.
 3. On the server:
 

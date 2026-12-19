@@ -1,5 +1,7 @@
 ---
-storage_fast_dev: "/dev/disk/by-partlabel/{{ homelab_fast_partlabel }}"
+storage_fast_dev: >-
+  {{ ('/dev/' ~ preflight_lvm_vg ~ '/' ~ homelab_fast_lv_name) if preflight_fast_backing == 'lvm'
+     else '/dev/disk/by-partlabel/' ~ homelab_fast_partlabel }}
 storage_pool_properties:
   autotrim: "on"
   autoexpand: "on"

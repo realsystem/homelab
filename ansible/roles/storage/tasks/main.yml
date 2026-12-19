@@ -11,13 +11,17 @@
     unit: MiB
     state: info
   register: storage_boot_table
-  when: homelab_pool_fast not in preflight_pool_names
+  when:
+    - homelab_pool_fast not in preflight_pool_names
+    - preflight_fast_backing == 'partition'
 
 - name: Check whether the fast partition already exists
   ansible.builtin.stat:
     path: "{{ storage_fast_dev }}"
   register: storage_fast_part
-  when: homelab_pool_fast not in preflight_pool_names
+  when:
+    - homelab_pool_fast not in preflight_pool_names
+    - preflight_fast_backing == 'partition'
 
 # Second guard (preflight checks too): with any other table, "label: gpt" below
 # would rewrite the boot disk's partition table.
@@ -25,7 +29,9 @@
   ansible.builtin.assert:
     that: storage_boot_table.disk.table == 'gpt'
     fail_msg: "Refusing to partition /dev/{{ preflight_boot_disk }}: table is {{ storage_boot_table.disk.table }}, not gpt."
-  when: homelab_pool_fast not in preflight_pool_names
+  when:
+    - homelab_pool_fast not in preflight_pool_names
+    - preflight_fast_backing == 'partition'
 
 - name: Create the fast partition in the free space after the last partition
   community.general.parted:
@@ -38,14 +44,26 @@
     state: present
   when:
     - homelab_pool_fast not in preflight_pool_names
+    - preflight_fast_backing == 'partition'
     - not storage_fast_part.stat.exists
 
-- name: Let udev create the partition links
+# Only unallocated space in the volume group is used; existing logical volumes are not resized.
+- name: Create the fast logical volume in the free space of the volume group
+  community.general.lvol:
+    vg: "{{ preflight_lvm_vg }}"
+    lv: "{{ homelab_fast_lv_name }}"
+    size: "{{ homelab_fast_lv_size }}"
+    state: present
+  when:
+    - homelab_pool_fast not in preflight_pool_names
+    - preflight_fast_backing == 'lvm'
+
+- name: Let udev create the device links
   ansible.builtin.command: udevadm settle
   changed_when: false
   when: homelab_pool_fast not in preflight_pool_names
 
-- name: Wait for the fast partition device
+- name: Wait for the fast pool device
   ansible.builtin.wait_for:
     path: "{{ storage_fast_dev }}"
     timeout: 30
