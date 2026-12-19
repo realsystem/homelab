@@ -1,0 +1,69 @@
+---
+# Evaluates the stale-source rules (Secret vmalert-rules, rendered by the host bootstrap from
+# homelab_telemetry_* variables; see ADR 0023) against the telemetry store and sends
+# firing alerts to Alertmanager.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vmalert
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vmalert
+  template:
+    metadata:
+      labels:
+        app: vmalert
+    spec:
+      priorityClassName: homelab-ingest
+      containers:
+        - name: vmalert
+          image: victoriametrics/vmalert:v1.158.0
+          args:
+            - -rule=/rules/rules.yml
+            - -datasource.url=http://victoria-metrics:8428
+            - -notifier.url=http://alertmanager:9093
+            - -configCheckInterval=30s
+            - -evaluationInterval=1m
+            - -httpListenAddr=:8880
+          ports:
+            - name: http
+              containerPort: 8880
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: rules
+              mountPath: /rules
+              readOnly: true
+      volumes:
+        - name: rules
+          secret:
+            secretName: vmalert-rules
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vmalert
+spec:
+  selector:
+    app: vmalert
+  ports:
+    - name: http
+      port: 8880
+      targetPort: http

@@ -180,6 +180,18 @@ The ntfy alert names the failed step. Run it by hand to see details:
 
 To be written with the telemetry module.
 
+## Stale-source alert: "stopped reporting"
+
+An ntfy message "SourceStopped" names `site/node/source` and how old its newest sample is.
+1. Check the site first: power, uplink, its vmagent queue (`curl localhost:8429/metrics | grep remotewrite_pending`).
+2. Check the sink: the token (401 in `sudo k3s kubectl -n telemetry logs deploy/vmauth`), then the exposure path.
+3. Expected silence (a site that is off at night)? Add an offline window:
+   `homelab_telemetry_offline` for all sources, or `homelab_telemetry_sources[].offline` for one;
+   then `sudo ./deploy`.
+4. Too noisy or too slow? Raise or lower `homelab_telemetry_stale_after`, globally or per source.
+5. See what is firing: `sudo k3s kubectl -n telemetry exec deploy/vmalert -- wget -qO- localhost:8880/api/v1/alerts`.
+The alert resolves by itself when data returns, and ntfy gets a resolved notice.
+
 ## Telemetry sink: connect a site, rotate a token, check data
 
 Setup: set `homelab_telemetry_enabled: true` and `homelab_telemetry_sites: [<site>]` in

@@ -231,7 +231,8 @@ utility is added only with an ADR saying why.
 | **Telemetry ingest contract** (auth, line protocol, 12 h backfill, out of order, outage replay with a disk queue) | CI job `conformance` against VictoriaMetrics + vmauth |
 | ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic, signed tags, upgrade rollback | **not run**: need the real machine |
 | Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; the host path is not run yet |
-| Telemetry: alerting (stale sources), Grafana, backups, MQTT, client templates | not implemented yet |
+| Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; not run on the server |
+| Telemetry: Grafana, backups, MQTT, client templates | not implemented yet |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
 cloud image under QEMU/KVM with four extra virtual disks and runs `./deploy` against it.

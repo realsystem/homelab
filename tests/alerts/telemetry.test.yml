@@ -1,0 +1,124 @@
+---
+# Unit tests for the stale-source rules (TI-040, TI-041). vmalert-tool starts the clock at
+# 2000-01-01 00:00 UTC (a Saturday), so the time of day is easy to read:
+# eval_time 15h is 15:00 UTC; Berlin is UTC+1 in January.
+# Policies (tests/alerts/vars.json): default 6h with an offline window 02:00-14:00 UTC;
+# site farm / source sensors: 30m, offline 22:00-06:00 Berlin; site lab: 6h, no window.
+rule_files:
+  - rules.yml
+evaluation_interval: 1m
+
+tests:
+  # Default policy. The source reports until 01:00 UTC, then stops.
+  - name: default policy
+    interval: 10m
+    input_series:
+      - series: 'reading{site="a",node="n1",source="s1"}'
+        values: '1 1 1 1 1 1 1'
+    alert_rule_test:
+      # Newest sample is 7 h old but the time of day (08:00 UTC) is inside the offline window.
+      - eval_time: 8h
+        alertname: SourceStopped
+        exp_alerts: []
+      # Still inside the window at 13:59, so nothing, whatever the age.
+      - eval_time: 13h59m
+        alertname: SourceStopped
+        exp_alerts: []
+      # Outside the window: pending for 10 m ("for"), then firing.
+      - eval_time: 14h05m
+        alertname: SourceStopped
+        exp_alerts: []
+      - eval_time: 14h15m
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: a, node: n1, source: s1}
+            exp_annotations:
+              summary: "a/n1/s1 stopped reporting"
+              description: "No new data from a/n1/s1: the newest sample is 13h 15m 0s old."
+
+  # A source that keeps reporting is never stale, even outside the window.
+  - name: fresh source
+    interval: 10m
+    input_series:
+      - series: 'reading{site="a",node="n1",source="s1"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 15h
+        alertname: SourceStopped
+        exp_alerts: []
+      - eval_time: 20h
+        alertname: SourceStopped
+        exp_alerts: []
+
+  # A source that stopped for 5.5 h is below STALE_AFTER (6 h): no alert.
+  - name: below the threshold
+    interval: 10m
+    input_series:
+      - series: 'reading{site="a",node="n1",source="s1"}'
+        values: '1x108 _x33'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: SourceStopped
+        exp_alerts: []
+
+  # It resolves when data returns.
+  - name: resolves on data return
+    interval: 10m
+    input_series:
+      - series: 'reading{site="a",node="n1",source="s1"}'
+        values: '1 1 1 1 1 1 1 _x90 1x20'
+    alert_rule_test:
+      - eval_time: 15h30m
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: a, node: n1, source: s1}
+            exp_annotations:
+              summary: "a/n1/s1 stopped reporting"
+              description: "No new data from a/n1/s1: the newest sample is 14h 30m 0s old."
+      - eval_time: 17h
+        alertname: SourceStopped
+        exp_alerts: []
+
+  # Per-source policy: 30 m, offline 22:00-06:00 Berlin (21:00-05:00 UTC). The default rule
+  # must not also fire for this source.
+  - name: per-source override
+    interval: 10m
+    input_series:
+      - series: 'reading{site="farm",node="pi",source="sensors"}'
+        values: '1 1 1'
+    alert_rule_test:
+      # 12:00 UTC is outside the farm window and inside the default window: only the override applies.
+      - eval_time: 12h30m
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: farm, node: pi, source: sensors}
+            exp_annotations:
+              summary: "farm/pi/sensors stopped reporting"
+              description: "No new data from farm/pi/sensors: the newest sample is 12h 10m 0s old."
+      # 20:00 UTC: outside both windows; exactly one alert, not two.
+      - eval_time: 20h
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: farm, node: pi, source: sensors}
+            exp_annotations:
+              summary: "farm/pi/sensors stopped reporting"
+              description: "No new data from farm/pi/sensors: the newest sample is 19h 40m 0s old."
+      # 23:00 UTC is 00:00 in Berlin: inside the window, the daily blackout, no alert.
+      - eval_time: 23h
+        alertname: SourceStopped
+        exp_alerts: []
+
+  # Policy without windows: alerts straight away at any time of day.
+  - name: no offline window
+    interval: 10m
+    input_series:
+      - series: 'reading{site="lab",node="n",source="x"}'
+        values: '1 1 1'
+    alert_rule_test:
+      - eval_time: 9h
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: lab, node: n, source: x}
+            exp_annotations:
+              summary: "lab/n/x stopped reporting"
+              description: "No new data from lab/n/x: the newest sample is 8h 40m 0s old."

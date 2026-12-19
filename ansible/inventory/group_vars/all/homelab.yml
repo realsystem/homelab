@@ -143,6 +143,17 @@ homelab_telemetry_sites: []             # site names, lowercase [a-z0-9-], e.g. 
 homelab_telemetry_storage_class: fast
 homelab_telemetry_size: 100Gi
 homelab_telemetry_retention: 1y         # VictoriaMetrics -retentionPeriod syntax
+# Stale-source alerts (ADR 0023): a source that stops reporting raises SourceStopped and is
+# sent to ntfy (homelab_ntfy_url / homelab_ntfy_topic). Needs homelab_telemetry_enabled.
+homelab_telemetry_alerts_enabled: false
+homelab_telemetry_stale_after: 6h         # silence longer than this is "stopped"
+homelab_telemetry_stale_for: 10m          # the condition must hold this long before alerting
+# Windows when silence is expected (a site that is off at night), [{from: "22:00", to: "06:00",
+# tz: "Europe/Berlin"}]. Silence inside a window never alerts. Windows may wrap midnight.
+homelab_telemetry_offline: []
+# Per-source overrides: [{site: s, node: n, source: x, stale_after: 30m, offline: []}].
+# node and source are optional (omitted = any); offline: [] means "no window for this source".
+homelab_telemetry_sources: []
 
 # --- Change control (ADR 0017) -------------------------------------------------
 # branch:     Flux follows the branch this deploy ran from.

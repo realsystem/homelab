@@ -88,6 +88,25 @@
       lowercase letters, digits and dashes, e.g. [site-a, site-b]. One bearer token is created per site.
   when: homelab_telemetry_enabled | bool
 
+- name: Assert the stale-source alert settings are valid
+  ansible.builtin.assert:
+    that:
+      - homelab_telemetry_enabled | bool
+      - homelab_telemetry_stale_after is match('^[0-9]+[smhd]$')
+      - homelab_telemetry_stale_for is match('^[0-9]+[smhd]$')
+      - >-
+        (homelab_telemetry_offline + (homelab_telemetry_sources | map(attribute='offline', default=[]) | flatten))
+        | rejectattr('from', 'match', '^([01][0-9]|2[0-3]):[0-5][0-9]$') | list | length == 0
+      - >-
+        (homelab_telemetry_offline + (homelab_telemetry_sources | map(attribute='offline', default=[]) | flatten))
+        | rejectattr('to', 'match', '^([01][0-9]|2[0-3]):[0-5][0-9]$') | list | length == 0
+      - homelab_telemetry_sources | selectattr('site', 'defined') | list | length == homelab_telemetry_sources | length
+    fail_msg: >-
+      homelab_telemetry_alerts_enabled needs homelab_telemetry_enabled, durations such as 6h or 30m
+      (homelab_telemetry_stale_after, _stale_for), offline windows as {from: "HH:MM", to: "HH:MM", tz: "Zone/Name"}
+      and a site on every entry of homelab_telemetry_sources.
+  when: homelab_telemetry_alerts_enabled | bool
+
 - name: Assert Tailscale credentials are available
   ansible.builtin.assert:
     that:

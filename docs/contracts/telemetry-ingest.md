@@ -49,8 +49,8 @@ decision, **[A]** assumption not yet verified.
 
 | Id | Clause | Proven by |
 |---|---|---|
-| TI-040 | A source that stops reporting raises an alert after its `STALE_AFTER`, not inside its `EXPECTED_OFFLINE` window, and resolves when data returns | alert-rule unit tests, with the telemetry module [A] |
-| TI-041 | The default `STALE_AFTER` is not shorter than the longest expected gap | telemetry module config check [A] |
+| TI-040 | A source that stops reporting raises an alert after its `STALE_AFTER`, not inside its `EXPECTED_OFFLINE` window, and resolves when data returns | `tests/alerts` unit tests (CI) and lab `verify` (stale source alerts, live one does not) [V] |
+| TI-041 | The default `STALE_AFTER` is not shorter than the longest expected gap | preflight rejects malformed durations and windows; the value is the operator's to size [A] |
 
 ## 6. Interoperability with Autonomy
 

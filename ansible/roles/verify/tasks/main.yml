@@ -274,9 +274,11 @@
   register: verify_telemetry
   when: homelab_telemetry_enabled | bool
 
-- name: Assert both telemetry deployments exist
+- name: Assert the telemetry deployments exist
   ansible.builtin.assert:
-    that: verify_telemetry.resources | map(attribute='metadata.name') | sort == ['victoria-metrics', 'vmauth']
+    that: >-
+      verify_telemetry.resources | map(attribute='metadata.name') | sort ==
+      (['alertmanager', 'victoria-metrics', 'vmalert', 'vmauth'] if homelab_telemetry_alerts_enabled | bool else ['victoria-metrics', 'vmauth'])
   when: homelab_telemetry_enabled | bool
 
 - name: Read the ingest Service address
@@ -298,6 +300,7 @@
       - "LAN gateway: {{ ('http://' ~ homelab_lan_gateway_ip) if homelab_lan_enabled | bool else 'off' }}"
       - >-
         Telemetry: {{ ('on; ingest at ' ~ (verify_ingest.resources[0].status.loadBalancer.ingress[0].ip | default(verify_ingest.resources[0].spec.clusterIP))
-        ~ ':8427; site tokens in ' ~ homelab_state_dir ~ '/secrets/telemetry/') if homelab_telemetry_enabled | bool else 'off' }}
+        ~ ':8427; site tokens in ' ~ homelab_state_dir ~ '/secrets/telemetry/'
+        ~ ('; stale-source alerts on' if homelab_telemetry_alerts_enabled | bool else '')) if homelab_telemetry_enabled | bool else 'off' }}
       - "Watchdog: {{ 'on' if homelab_heartbeat_url | length > 0 else 'OFF (set homelab_heartbeat_url)' }}"
       - "Reboot pending: {{ verify_reboot.stat.exists }}"

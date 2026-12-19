@@ -53,6 +53,7 @@ or the lab checks named there.
 |---|---|---|---|---|
 | HL-050 | The sink runs only when enabled, with one generated token per named site and no secret in Git | M | preflight site check; gitops role token files (mode 0600); gitleaks | [V] |
 | HL-051 | The sink answers only through the private exposure path chosen for the host | M | lab `verify` (private-pool address); host `verify` summary | [V] |
+| HL-052 | A source that stops reporting raises one alert to ntfy, not inside its offline window, and resolves when data returns | M | `tests/alerts` (CI); lab `verify` (stale source) | [V] |
 
 ## Owner attention (Autonomy NFR-020)
 

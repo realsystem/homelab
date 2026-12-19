@@ -125,6 +125,22 @@ cmd_up() {
       - src_paths: [/api/v1/write, /write, /api/v1/query, /api/v1/query_range, /api/v1/series, /api/v1/labels, '/api/v1/label/[^/]+/values', /api/v1/export, /internal/force_flush]
         url_prefix: http://victoria-metrics:8428
 " | kc apply -f - >/dev/null
+  # Stale-source alerts (ADR 0023): the host renders these from homelab_telemetry_*; the lab uses
+  # a fixed rule (the expression itself is covered by tests/alerts) with no wait before firing.
+  kc -n telemetry create secret generic vmalert-rules --dry-run=client -o yaml \
+    --from-literal=rules.yml='groups:
+  - name: telemetry-sources
+    interval: 15s
+    rules:
+      - alert: SourceStopped
+        expr: (time() - max by (site,node,source) (tlast_over_time({__name__!~"ALERTS|ALERTS_FOR_STATE",site!="",source!=""}[7d]))) > 1h
+        for: 0s
+        labels: {severity: warning}
+' | kc apply -f - >/dev/null
+  kc -n telemetry create secret generic alertmanager-config --dry-run=client -o yaml \
+    --from-literal=alertmanager.yml='route: {receiver: none}
+receivers: [{name: none}]
+' | kc apply -f - >/dev/null
   kc -n flux-system create secret generic ntfy-address --from-literal=address=http://127.0.0.1:9/lab \
     --dry-run=client -o yaml | kc apply -f - >/dev/null
   kc -n flux-system create configmap homelab-vars --dry-run=client -o yaml \
@@ -135,7 +151,7 @@ cmd_up() {
     --from-literal=HOMELAB_LAN_DOMAIN="$DOMAIN" --from-literal=HOMELAB_LAN_POOL="$prefix.255.200-$prefix.255.210" \
     --from-literal=HOMELAB_LAN_GATEWAY_IP="$GATEWAY_IP" \
     --from-literal=HOMELAB_TELEMETRY=wireguard --from-literal=HOMELAB_TELEMETRY_CLASS=local-path \
-    --from-literal=HOMELAB_TELEMETRY_SIZE=2Gi --from-literal=HOMELAB_TELEMETRY_RETENTION=1y \
+    --from-literal=HOMELAB_TELEMETRY_SIZE=2Gi --from-literal=HOMELAB_TELEMETRY_RETENTION=1y --from-literal=HOMELAB_TELEMETRY_ALERTS=enabled \
     --from-literal=HOMELAB_REGISTRY_CACHE=enabled --from-literal=HOMELAB_REGISTRY_CACHE_IP="$CACHE_IP" \
     --from-literal=HOMELAB_REGISTRY_CACHE_CLASS=local-path --from-literal=HOMELAB_REGISTRY_CACHE_SIZE=2Gi \
     | kc apply -f - >/dev/null
@@ -312,6 +328,24 @@ EOF
       'http://ingest:8427/api/v1/export?match[]=conformance_backfill_value' | grep -q '\"values\":\[1,2,3\]'" >/dev/null
   kc -n telemetry wait pod/persist --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s >/dev/null \
     || { kc -n telemetry logs persist || true; die "data did not survive the restart"; }
+
+  check "telemetry: a source that stopped reporting raises SourceStopped; a live one does not (TI-040)"
+  kc -n telemetry rollout status deploy/vmalert --timeout=180s >/dev/null
+  kc -n telemetry rollout status deploy/alertmanager --timeout=180s >/dev/null
+  kc -n telemetry delete pod stale --ignore-not-found >/dev/null
+  kc -n telemetry run stale --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    old=\$(( (\$(date +%s) - 7200) * 1000000000 )); new=\$(( \$(date +%s) * 1000000000 ))
+    curl -sf -X POST -H 'Authorization: Bearer $token' http://ingest:8427/write \
+      --data-binary \"stale_probe,site=lab-stale,node=n1,source=probe value=1 \$old
+stale_probe,site=lab-live,node=n1,source=probe value=1 \$new\" &&
+    curl -sf -X POST -H 'Authorization: Bearer $token' http://ingest:8427/internal/force_flush &&
+    i=0; until curl -sf http://vmalert:8880/api/v1/alerts | grep -q 'lab-stale'; do
+      i=\$((i+1)); [ \$i -gt 30 ] && { echo 'no alert for the stale source'; exit 1; }; sleep 5; done
+    curl -sf http://vmalert:8880/api/v1/alerts | grep -q 'lab-live' && { echo 'alert for a live source'; exit 1; }
+    i=0; until curl -sf http://alertmanager:9093/api/v2/alerts | grep -q 'lab-stale'; do
+      i=\$((i+1)); [ \$i -gt 30 ] && { echo 'Alertmanager did not get the alert'; exit 1; }; sleep 5; done" >/dev/null
+  kc -n telemetry wait pod/stale --for=jsonpath='{.status.phase}'=Succeeded --timeout=360s >/dev/null \
+    || { kc -n telemetry logs stale || true; die "stale-source alerting did not work"; }
 
   check "priority classes exist"
   kc get priorityclass homelab-platform homelab-ingest homelab-batch >/dev/null

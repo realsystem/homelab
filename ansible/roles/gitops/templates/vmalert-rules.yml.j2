@@ -1,0 +1,57 @@
+{# Rendered by the gitops role into the Secret vmalert-rules (ADR 0023). One rule per policy:
+   the default policy first (excluding every source that has its own policy), then one rule
+   per entry of homelab_telemetry_sources. A source is "stopped" when its newest sample is
+   older than its stale_after, unless the time of day (in the window's timezone) falls inside
+   one of its offline windows. "for" gives a source that just came back from a daily
+   blackout time to deliver its buffered backlog before it counts as stopped again.
+   vmalert's own ALERTS series carry the same labels, so every selector leaves them out;
+   otherwise a pending alert would look like fresh data and cancel itself.
+   Expressions are written as JSON strings (valid YAML) so they stay on one line. #}
+{% macro selector(e) -%}
+{site=~"{{ e.site | default('.+') }}",node=~"{{ e.node | default('.+') }}",source=~"{{ e.source | default('.+') }}",__name__!~"ALERTS|ALERTS_FOR_STATE"}
+{%- endmacro %}
+{% macro minutes(hhmm) -%}
+({{ hhmm.split(':')[0] | int }}*60+{{ hhmm.split(':')[1] | int }})
+{%- endmacro %}
+{% macro inwindow(windows) -%}
+clamp_max(0
+{%- for w in windows -%}
+  {%- set now = 'hour(time()+timezone_offset("' ~ (w.tz | default('UTC')) ~ '"))*60+minute(time()+timezone_offset("' ~ (w.tz | default('UTC')) ~ '"))' -%}
+  {%- if (w.from.split(':')[0] | int * 60 + w.from.split(':')[1] | int) < (w.to.split(':')[0] | int * 60 + w.to.split(':')[1] | int) %} + ((({{ now }}) >= bool {{ minutes(w.from) }}) * (({{ now }}) < bool {{ minutes(w.to) }}))
+  {%- else %} + clamp_max((({{ now }}) >= bool {{ minutes(w.from) }}) + (({{ now }}) < bool {{ minutes(w.to) }}), 1)
+  {%- endif -%}
+{%- endfor -%}
+, 1)
+{%- endmacro %}
+{% macro stale(sel, after, windows, excluded) -%}
+((time() - max by (site,node,source) (tlast_over_time({{ sel }}[7d]))) > {{ after }}
+{%- if windows | length > 0 %} and on() ({{ inwindow(windows) }} == 0){% endif -%}
+)
+{%- for e in excluded %} unless on(site,node,source) max by (site,node,source) (last_over_time({{ selector(e) }}[7d])){% endfor -%}
+{%- endmacro %}
+groups:
+  - name: telemetry-sources
+    interval: 1m
+    rules:
+      - alert: SourceStopped
+        expr: {{ stale('{site!="",source!="",__name__!~"ALERTS|ALERTS_FOR_STATE"}', homelab_telemetry_stale_after, homelab_telemetry_offline, homelab_telemetry_sources) | tojson }}
+        for: {{ homelab_telemetry_stale_for }}
+        labels:
+          severity: warning
+        annotations:
+{% raw %}
+          summary: "{{ $labels.site }}/{{ $labels.node }}/{{ $labels.source }} stopped reporting"
+          description: "No new data from {{ $labels.site }}/{{ $labels.node }}/{{ $labels.source }}: the newest sample is {{ $value | humanizeDuration }} old."
+{% endraw %}
+{% for e in homelab_telemetry_sources %}
+      - alert: SourceStopped
+        expr: {{ stale(selector(e), e.stale_after | default(homelab_telemetry_stale_after), e.offline if e.offline is defined else homelab_telemetry_offline, []) | tojson }}
+        for: {{ homelab_telemetry_stale_for }}
+        labels:
+          severity: warning
+        annotations:
+{% raw %}
+          summary: "{{ $labels.site }}/{{ $labels.node }}/{{ $labels.source }} stopped reporting"
+          description: "No new data from {{ $labels.site }}/{{ $labels.node }}/{{ $labels.source }}: the newest sample is {{ $value | humanizeDuration }} old."
+{% endraw %}
+{% endfor %}
