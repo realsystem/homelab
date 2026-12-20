@@ -140,12 +140,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Step limits are shorter than the job limit, so a hang ends as a failure and the
+      # state below is shown (a job-level timeout cancels the job and the logs are lost).
       - name: lab up
+        timeout-minutes: 25
         run: lab/lab.sh up
       - name: lab verify
+        timeout-minutes: 15
         run: lab/lab.sh verify
       - name: Show state on failure
-        if: failure()
+        if: failure() || cancelled()
         run: |
           lab/lab.sh status || true
           lab/lab.sh logs flux || true
