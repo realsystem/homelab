@@ -279,7 +279,8 @@
     (['victoria-metrics', 'vmauth']
      + (['alertmanager', 'vmalert'] if homelab_telemetry_alerts_enabled | bool else [])
      + (['grafana'] if homelab_telemetry_grafana_enabled | bool else [])) | sort
-  retries: 10
+  # Flux may still be pulling images (Grafana is 500 MB): allow up to 10 minutes.
+  retries: 40
   delay: 15
   when: homelab_telemetry_enabled | bool
 
