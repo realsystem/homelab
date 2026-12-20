@@ -111,6 +111,13 @@
     api_version: kustomize.toolkit.fluxcd.io/v1
     kind: Kustomization
     namespace: flux-system
+    # After a change Flux re-applies every layer in dependency order, and a layer reads "not Ready"
+    # while the one it depends on is being applied. Wait for that to settle (up to 10 minutes).
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 600
   register: verify_flux
 
 - name: Assert every Kustomization is Ready
