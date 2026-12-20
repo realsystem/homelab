@@ -3,7 +3,10 @@
 Software side of a single-node, bare-metal Kubernetes home lab (k3s on Ubuntu
 Server 26.04 LTS), including a reusable telemetry ingest module.
 
-Status: host layer and platform written, **not yet run on hardware**. See
+Status: deployed and running on the real server (k3s, ZFS pools, Flux layers, LAN
+Gateway, telemetry sink with alerts). Verified in CI (lint, manifests, a Docker lab with
+real k3s and Flux, the ingest conformance suite) and by real deploys. Grafana, off-site
+backup, UPS and the watchdog are not yet run on hardware. See
 [AUTOMATION.md](docs/AUTOMATION.md) section 12 for exactly what is verified.
 
 ## Quickstart
@@ -30,6 +33,27 @@ only if you intend to erase them. Keep a copy of `instance.yml` next to your age
 
 The deploy summary lists what is still off: watchdog, alerts, UPS and off-site backup
 stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWARE.md).
+Fewer than four HDDs: set `homelab_bulk_disk_count`. A small NVMe: lower
+`homelab_fast_min_free_gib` and the telemetry and registry-cache sizes (see CONFIG).
+
+## Telemetry ingest
+
+The real purpose of the server: remote sites push time series here
+([contract](docs/contracts/telemetry-ingest.md)). Everything is opt-in in `instance.yml`:
+
+```
+homelab_telemetry_enabled: true
+homelab_telemetry_sites: [site-a, site-b]    # one generated bearer token per site
+homelab_telemetry_alerts_enabled: true       # "source stopped reporting" alerts to ntfy
+homelab_telemetry_grafana_enabled: true      # https://grafana.<homelab_lan_domain>
+```
+
+Then `sudo ./deploy`. VictoriaMetrics sits behind vmauth (only the ingest and read paths
+are routed), tokens live in `/etc/homelab/secrets/telemetry/`, never in Git. Offline
+windows and per-source thresholds for the alerts are in [CONFIG](docs/CONFIG.md); how to
+connect a site, rotate a token, read the alerts and log in to Grafana is in
+[RUNBOOKS](docs/RUNBOOKS.md). Not built yet: backups of the store, client templates,
+MQTT.
 
 | Command | Does |
 |---|---|
@@ -48,7 +72,7 @@ stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWAR
 - [Requirements](docs/REQUIREMENTS.md), [Telemetry ingest contract](docs/contracts/telemetry-ingest.md), [Conformance suite](tests/conformance/README.md)
 - This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
-- [Decision records](docs/adr/)
+- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana)
 
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;
