@@ -194,6 +194,23 @@
         alertmanager.yml: "{{ lookup('ansible.builtin.template', 'alertmanager.yml.j2') }}"
   when: homelab_telemetry_enabled | bool and homelab_telemetry_alerts_enabled | bool
 
+# ------------------------------------------------------------ Grafana (ADR 0024)
+- name: Give Grafana its admin password
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: grafana-admin
+        namespace: telemetry
+      type: Opaque
+      stringData:
+        password: "{{ lookup('ansible.builtin.password', homelab_state_dir ~ '/secrets/telemetry/_grafana.password chars=ascii_letters,digits length=24') }}"
+  no_log: true
+  when: homelab_telemetry_enabled | bool and homelab_telemetry_grafana_enabled | bool
+
 - name: Publish settings Flux substitutes into manifests
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -228,6 +245,10 @@
         HOMELAB_TELEMETRY_SIZE: "{{ homelab_telemetry_size }}"
         HOMELAB_TELEMETRY_RETENTION: "{{ homelab_telemetry_retention }}"
         HOMELAB_TELEMETRY_ALERTS: "{{ 'enabled' if (homelab_telemetry_enabled | bool and homelab_telemetry_alerts_enabled | bool) else 'disabled' }}"
+        # disabled | internal | https
+        HOMELAB_TELEMETRY_GRAFANA: >-
+          {{ 'disabled' if not (homelab_telemetry_enabled | bool and homelab_telemetry_grafana_enabled | bool)
+             else ('https' if homelab_telemetry_grafana_url | length > 0 else 'internal') }}
 
 # ------------------------------------------------------------ Tailscale operator credentials
 - name: Create the tailscale namespace

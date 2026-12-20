@@ -105,6 +105,14 @@ jobs:
           kubectl kustomize platform/telemetry-alerts/enabled > /tmp/telemetry-alerts.yaml
           bare=$(yq 'select(.metadata.namespace == null) | .kind + "/" + .metadata.name' /tmp/telemetry-alerts.yaml)
           [ -z "$bare" ] || { echo "telemetry-alerts: objects without a namespace: $bare"; exit 1; }
+          for v in internal https; do
+            kubectl kustomize "platform/telemetry-grafana/$v" > "/tmp/grafana-$v.yaml"
+            bare=$(yq 'select(.metadata.namespace == null) | .kind + "/" + .metadata.name' "/tmp/grafana-$v.yaml")
+            [ -z "$bare" ] || { echo "telemetry-grafana/$v: objects without a namespace: $bare"; exit 1; }
+            # Flux substitutes ${...} in manifests: the dashboard must not contain any.
+            ! yq 'select(.kind == "ConfigMap" and .metadata.name == "grafana-dashboards") | .data[]' "/tmp/grafana-$v.yaml" | grep -q '\${' \
+              || { echo "telemetry-grafana/$v: dashboard contains \${...}"; exit 1; }
+          done
 
       - name: Stale-source alert rules pass their unit tests
         run: |
@@ -132,12 +140,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Step limits are shorter than the job limit, so a hang ends as a failure and the
+      # state below is shown (a job-level timeout cancels the job and the logs are lost).
       - name: lab up
+        timeout-minutes: 25
         run: lab/lab.sh up
       - name: lab verify
+        timeout-minutes: 15
         run: lab/lab.sh verify
       - name: Show state on failure
-        if: failure()
+        if: failure() || cancelled()
         run: |
           lab/lab.sh status || true
           lab/lab.sh logs flux || true

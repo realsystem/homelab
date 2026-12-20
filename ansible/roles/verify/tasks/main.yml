@@ -276,7 +276,9 @@
   register: verify_telemetry
   until: >-
     verify_telemetry.resources | map(attribute='metadata.name') | sort ==
-    (['alertmanager', 'victoria-metrics', 'vmalert', 'vmauth'] if homelab_telemetry_alerts_enabled | bool else ['victoria-metrics', 'vmauth'])
+    (['victoria-metrics', 'vmauth']
+     + (['alertmanager', 'vmalert'] if homelab_telemetry_alerts_enabled | bool else [])
+     + (['grafana'] if homelab_telemetry_grafana_enabled | bool else [])) | sort
   retries: 10
   delay: 15
   when: homelab_telemetry_enabled | bool
@@ -302,5 +304,10 @@
         Telemetry: {{ ('on; ingest at ' ~ (verify_ingest.resources[0].status.loadBalancer.ingress[0].ip | default(verify_ingest.resources[0].spec.clusterIP))
         ~ ':8427; site tokens in ' ~ homelab_state_dir ~ '/secrets/telemetry/'
         ~ ('; stale-source alerts on' if homelab_telemetry_alerts_enabled | bool else '')) if homelab_telemetry_enabled | bool else 'off' }}
+      - >-
+        Grafana: {{ (((homelab_telemetry_grafana_url if homelab_telemetry_grafana_url | length > 0
+        else 'cluster only (kubectl -n telemetry port-forward svc/grafana 3000)')
+        ~ ', user admin, password in ' ~ homelab_state_dir ~ '/secrets/telemetry/_grafana.password')
+        if homelab_telemetry_grafana_enabled | bool else 'off') }}
       - "Watchdog: {{ 'on' if homelab_heartbeat_url | length > 0 else 'OFF (set homelab_heartbeat_url)' }}"
       - "Reboot pending: {{ verify_reboot.stat.exists }}"

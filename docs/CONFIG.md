@@ -137,6 +137,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_telemetry_stale_after` | `6h` | Silence longer than this counts as stopped (`30m`, `6h`, `1d`) |
 | `homelab_telemetry_stale_for` | `10m` | The condition must hold this long before the alert fires |
 | `homelab_telemetry_offline` | `[]` | Windows when silence is expected: `[{from: "22:00", to: "06:00", tz: "Europe/Berlin"}]`; `tz` defaults to UTC; windows may wrap midnight |
+| `homelab_telemetry_grafana_enabled` | `false` | Run Grafana with the "Source health" dashboard (ADR 0024). At `https://grafana.<homelab_lan_domain>` when the LAN has a domain, otherwise cluster-only. User `admin`, password in `/etc/homelab/secrets/telemetry/_grafana.password` |
 | `homelab_telemetry_sources` | `[]` | Overrides per source: `{site, node?, source?, stale_after?, offline?}`; `offline: []` means no window for that source |
 
 The sink is reachable through the `ingest` Service in the exposure mode set by `homelab_exposure`.

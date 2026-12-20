@@ -192,6 +192,21 @@ An ntfy message "SourceStopped" names `site/node/source` and how old its newest 
 5. See what is firing: `sudo k3s kubectl -n telemetry exec deploy/vmalert -- wget -qO- localhost:8880/api/v1/alerts`.
 The alert resolves by itself when data returns, and ntfy gets a resolved notice.
 
+## Grafana: log in, reset the password
+
+Set `homelab_telemetry_grafana_enabled: true`, run `sudo ./deploy site`. The summary shows the address.
+- **Log in:** user `admin`, password `sudo cat /etc/homelab/secrets/telemetry/_grafana.password`.
+  With a LAN domain and wildcard DNS (see "LAN names") open `https://grafana.<homelab_lan_domain>`.
+  Without, from the server: `sudo k3s kubectl -n telemetry port-forward svc/grafana 3000`, then
+  open `http://localhost:3000` (through an SSH tunnel if you are remote).
+- **Reset the password:** `sudo rm /etc/homelab/secrets/telemetry/_grafana.password`, `sudo ./deploy site`,
+  then `sudo k3s kubectl -n telemetry rollout restart deploy/grafana`. The environment variable only
+  sets the password the first time Grafana creates its database, so also run
+  `sudo k3s kubectl -n telemetry exec deploy/grafana -- grafana cli admin reset-admin-password "$(sudo cat /etc/homelab/secrets/telemetry/_grafana.password)"`.
+- **Change a dashboard:** edit `platform/telemetry-grafana/base/dashboards/source-health.json` in Git
+  (Grafana's own edits are not kept). Add dashboards as more files in that directory and in the
+  ConfigMap generator.
+
 ## Telemetry sink: connect a site, rotate a token, check data
 
 Setup: set `homelab_telemetry_enabled: true` and `homelab_telemetry_sites: [<site>]` in

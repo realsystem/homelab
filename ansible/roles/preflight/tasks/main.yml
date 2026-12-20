@@ -107,6 +107,12 @@
       and a site on every entry of homelab_telemetry_sources.
   when: homelab_telemetry_alerts_enabled | bool
 
+- name: Assert Grafana has a telemetry sink to read
+  ansible.builtin.assert:
+    that: homelab_telemetry_enabled | bool
+    fail_msg: homelab_telemetry_grafana_enabled needs homelab_telemetry_enabled.
+  when: homelab_telemetry_grafana_enabled | bool
+
 - name: Assert Tailscale credentials are available
   ansible.builtin.assert:
     that:

@@ -27,3 +27,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0021](0021-documentation-discipline.md) | Supersede, revisit, evidence tags, requirement ids | accepted |
 | [0022](0022-telemetry-sink-module.md) | Telemetry sink as plain manifests, per-site tokens | accepted |
 | [0023](0023-stale-source-alerts.md) | Stale-source alerts: vmalert and Alertmanager to ntfy | accepted |
+| [0024](0024-grafana-dashboards.md) | Grafana with a provisioned datasource and dashboard | accepted |
