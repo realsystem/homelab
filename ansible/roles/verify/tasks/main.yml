@@ -261,6 +261,8 @@
   register: verify_reboot
 
 # ------------------------------------------------------------ telemetry sink (ADR 0022)
+# Flux creates the alert deployments after the bootstrap hands over, so wait until the expected
+# set exists (not just until the ones that exist are Available), then until all are Available.
 - name: Check the telemetry sink is available
   kubernetes.core.k8s_info:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -270,15 +272,13 @@
     wait_condition:
       type: Available
       status: "True"
-    wait_timeout: 300
+    wait_timeout: 120
   register: verify_telemetry
-  when: homelab_telemetry_enabled | bool
-
-- name: Assert the telemetry deployments exist
-  ansible.builtin.assert:
-    that: >-
-      verify_telemetry.resources | map(attribute='metadata.name') | sort ==
-      (['alertmanager', 'victoria-metrics', 'vmalert', 'vmauth'] if homelab_telemetry_alerts_enabled | bool else ['victoria-metrics', 'vmauth'])
+  until: >-
+    verify_telemetry.resources | map(attribute='metadata.name') | sort ==
+    (['alertmanager', 'victoria-metrics', 'vmalert', 'vmauth'] if homelab_telemetry_alerts_enabled | bool else ['victoria-metrics', 'vmauth'])
+  retries: 10
+  delay: 15
   when: homelab_telemetry_enabled | bool
 
 - name: Read the ingest Service address
