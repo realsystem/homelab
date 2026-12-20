@@ -192,6 +192,48 @@ An ntfy message "SourceStopped" names `site/node/source` and how old its newest 
 5. See what is firing: `sudo k3s kubectl -n telemetry exec deploy/vmalert -- wget -qO- localhost:8880/api/v1/alerts`.
 The alert resolves by itself when data returns, and ntfy gets a resolved notice.
 
+## Test the telemetry path locally (no remote access)
+
+Everything runs on the server (`homelab_exposure: none` is enough). Needs the sink, and for
+steps 4 and 5 `homelab_telemetry_alerts_enabled` and `homelab_telemetry_grafana_enabled`.
+
+1. **Find the ingest address** (the deploy summary shows it, or):
+   `sudo k3s kubectl -n telemetry get svc ingest -o jsonpath='{.spec.clusterIP}'`; it is
+   `http://<that-address>:8427`. It works from the server only.
+2. **Send fake data** for a site you listed in `homelab_telemetry_sites`, from the repository:
+   ```
+   sudo tests/local/simulate.sh --url http://<ingest-address>:8427 \
+     --token-file /etc/homelab/secrets/telemetry/site-a.token --site site-a \
+     --sources 3 --interval 30 --silent-after 300
+   ```
+   Three sources report every 30 s; the last one goes silent after 5 minutes. Each line must say
+   `HTTP 204`. Leave it running in a second terminal (or `tmux`).
+3. **Read it back.** New samples show up about 30 s after they arrive (VictoriaMetrics hides the
+   newest 30 s on purpose), so wait, then:
+   ```
+   TOKEN=$(sudo cat /etc/homelab/secrets/telemetry/site-a.token)
+   curl -sG -H "Authorization: Bearer $TOKEN" http://<ingest-address>:8427/api/v1/query \
+     --data-urlencode 'query=sim_temperature_value{site="site-a"}'
+   ```
+   Expect three series (two once the third is silent for a while: the value is not returned
+   after 5 minutes without a sample).
+4. **Grafana.** Open it (see "Grafana: log in", with the SSH tunnel). "Source health" lists
+   `site-a/n1/sensor1..3` with their age; the silent one turns orange after an hour, red after 6.
+5. **The alert, quickly.** In `instance.yml` set `homelab_telemetry_stale_after: 10m` and
+   `homelab_telemetry_stale_for: 2m`, run `sudo ./deploy site`, and let the simulator's silent
+   source pass 10 minutes. Then:
+   `sudo k3s kubectl -n telemetry exec deploy/vmalert -- wget -qO- localhost:8880/api/v1/alerts`
+   shows `SourceStopped` for `site-a/n1/sensor3`. With ntfy configured, a message arrives, and
+   a "resolved" message after you send that source again (run the simulator without
+   `--silent-after`). Put the values back afterwards.
+6. **Wrong credentials are refused.** `curl -s -o /dev/null -w '%{http_code}\n' -X POST
+   http://<ingest-address>:8427/write --data-binary 'x value=1'` prints `401`.
+7. **Survives a restart.** `sudo k3s kubectl -n telemetry rollout restart deploy/victoria-metrics`,
+   wait for it, repeat step 3: the older data is still there. Then `sudo reboot` and check the
+   dashboard again.
+8. **Clean up.** The fake series stay for the retention period. To delete them, from the server:
+   `sudo k3s kubectl -n telemetry exec deploy/victoria-metrics -- wget -qO- --post-data='' 'localhost:8428/api/v1/admin/tsdb/delete_series?match[]={__name__=~"sim_.*"}'`.
+
 ## Grafana: log in, reset the password
 
 Set `homelab_telemetry_grafana_enabled: true`, run `sudo ./deploy site`. The summary shows the address.
