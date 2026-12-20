@@ -9,6 +9,9 @@ Each test names the contract clauses it covers.
 | `ingest/backfill.hurl` | TI-011, TI-012, TI-030, TI-031 | any endpoint |
 | outage and replay (CI job `conformance`) | TI-010, TI-032 | CI only: it stops and starts the sink |
 
+For a quick end-to-end trial on one machine (fake readings, a source that goes silent) see
+`tests/local/simulate.sh` and the runbook "Test the telemetry path locally".
+
 ## Run against a real endpoint
 
 Needs [Hurl](https://hurl.dev). The timestamps are 12 hours ago, one second apart:
