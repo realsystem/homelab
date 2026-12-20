@@ -154,6 +154,12 @@ homelab_telemetry_offline: []
 # Per-source overrides: [{site: s, node: n, source: x, stale_after: 30m, offline: []}].
 # node and source are optional (omitted = any); offline: [] means "no window for this source".
 homelab_telemetry_sources: []
+# Grafana over the telemetry store (ADR 0024). Served at https://grafana.<homelab_lan_domain> when the
+# LAN gateway has a domain, otherwise only inside the cluster. Login: admin, password in
+# /etc/homelab/secrets/telemetry/_grafana.password (made on the first deploy).
+homelab_telemetry_grafana_enabled: false
+# Derived, do not set: the Grafana address, empty when there is no LAN domain.
+homelab_telemetry_grafana_url: "{{ ('https://grafana.' ~ homelab_lan_domain) if (homelab_lan_enabled | bool and homelab_lan_domain | length > 0) else '' }}"
 
 # --- Change control (ADR 0017) -------------------------------------------------
 # branch:     Flux follows the branch this deploy ran from.

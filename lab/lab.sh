@@ -141,6 +141,9 @@ cmd_up() {
     --from-literal=alertmanager.yml='route: {receiver: none}
 receivers: [{name: none}]
 ' | kc apply -f - >/dev/null
+  [ -s "$STATE/grafana.password" ] || head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$STATE/grafana.password"
+  kc -n telemetry create secret generic grafana-admin --dry-run=client -o yaml \
+    --from-literal=password="$(cat "$STATE/grafana.password")" | kc apply -f - >/dev/null
   kc -n flux-system create secret generic ntfy-address --from-literal=address=http://127.0.0.1:9/lab \
     --dry-run=client -o yaml | kc apply -f - >/dev/null
   kc -n flux-system create configmap homelab-vars --dry-run=client -o yaml \
@@ -151,7 +154,7 @@ receivers: [{name: none}]
     --from-literal=HOMELAB_LAN_DOMAIN="$DOMAIN" --from-literal=HOMELAB_LAN_POOL="$prefix.255.200-$prefix.255.210" \
     --from-literal=HOMELAB_LAN_GATEWAY_IP="$GATEWAY_IP" \
     --from-literal=HOMELAB_TELEMETRY=wireguard --from-literal=HOMELAB_TELEMETRY_CLASS=local-path \
-    --from-literal=HOMELAB_TELEMETRY_SIZE=2Gi --from-literal=HOMELAB_TELEMETRY_RETENTION=1y --from-literal=HOMELAB_TELEMETRY_ALERTS=enabled \
+    --from-literal=HOMELAB_TELEMETRY_SIZE=2Gi --from-literal=HOMELAB_TELEMETRY_RETENTION=1y --from-literal=HOMELAB_TELEMETRY_ALERTS=enabled --from-literal=HOMELAB_TELEMETRY_GRAFANA=https \
     --from-literal=HOMELAB_REGISTRY_CACHE=enabled --from-literal=HOMELAB_REGISTRY_CACHE_IP="$CACHE_IP" \
     --from-literal=HOMELAB_REGISTRY_CACHE_CLASS=local-path --from-literal=HOMELAB_REGISTRY_CACHE_SIZE=2Gi \
     | kc apply -f - >/dev/null
@@ -346,6 +349,22 @@ stale_probe,site=lab-live,node=n1,source=probe value=1 \$new\" &&
       i=\$((i+1)); [ \$i -gt 30 ] && { echo 'Alertmanager did not get the alert'; exit 1; }; sleep 5; done" >/dev/null
   kc -n telemetry wait pod/stale --for=jsonpath='{.status.phase}'=Succeeded --timeout=360s >/dev/null \
     || { kc -n telemetry logs stale || true; die "stale-source alerting did not work"; }
+
+  check "telemetry: Grafana is up, reads the store, has the provisioned dashboard and is served through the Gateway (ADR 0024)"
+  kc -n telemetry rollout status deploy/grafana --timeout=240s >/dev/null
+  local gpw; gpw="$(cat "$STATE/grafana.password")"
+  kc -n telemetry delete pod grafana-check --ignore-not-found >/dev/null
+  kc -n telemetry run grafana-check --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    set -e
+    curl -sf --retry 10 --retry-all-errors --retry-delay 3 http://grafana:3000/api/health | grep -q '\"database\": *\"ok\"'
+    curl -sf -u admin:$gpw http://grafana:3000/api/datasources/uid/victoriametrics/health | grep -q OK
+    curl -sf -u admin:$gpw 'http://grafana:3000/api/search?query=Source%20health' | grep -q source-health
+    curl -sf -u admin:$gpw http://grafana:3000/api/dashboards/uid/source-health | grep -q 'interval'
+    [ \"\$(curl -s -o /dev/null -w '%{http_code}' http://grafana:3000/api/dashboards/uid/source-health)\" = 401 ]" >/dev/null
+  kc -n telemetry wait pod/grafana-check --for=jsonpath='{.status.phase}'=Succeeded --timeout=240s >/dev/null \
+    || { kc -n telemetry logs grafana-check || true; die "Grafana did not come up healthy"; }
+  [ "$("${curl[@]}" -s -o /dev/null -w '%{http_code}' --cacert /ca.crt --resolve "grafana.$HOMELAB_LAN_DOMAIN:443:$HOMELAB_GATEWAY_IP" \
+    "https://grafana.$HOMELAB_LAN_DOMAIN/login")" = 200 ] || die "Grafana is not served through the Gateway"
 
   check "priority classes exist"
   kc get priorityclass homelab-platform homelab-ingest homelab-batch >/dev/null

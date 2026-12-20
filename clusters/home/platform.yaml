@@ -234,6 +234,33 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: telemetry-grafana
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/telemetry-grafana/${HOMELAB_TELEMETRY_GRAFANA:=disabled}
+  dependsOn:
+    - name: telemetry
+    - name: lan
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-vars
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: alerts
   namespace: flux-system
 spec:

@@ -52,5 +52,6 @@ homelab_lan_domain: lab.home.arpa
 # homelab_telemetry_alerts_enabled: true
 # homelab_telemetry_stale_after: 6h
 # homelab_telemetry_offline: [{from: "22:00", to: "06:00", tz: "Europe/Berlin"}]
+# homelab_telemetry_grafana_enabled: true   # https://grafana.<homelab_lan_domain>, user admin
 # homelab_telemetry_sources:
 #   - {site: site-a, source: solar, stale_after: 30m}
