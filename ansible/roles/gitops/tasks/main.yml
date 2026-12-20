@@ -349,6 +349,27 @@
             - kind: ConfigMap
               name: homelab-vars
 
+# Flux looks for a new commit only every sync interval, and applies the layers every 10 minutes.
+# Ask for both now, so a deploy after a change does not wait for the timers.
+- name: Ask Flux to fetch and apply now
+  kubernetes.core.k8s:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    state: patched
+    definition:
+      apiVersion: "{{ item.api }}"
+      kind: "{{ item.kind }}"
+      metadata:
+        name: homelab
+        namespace: "{{ gitops_namespace }}"
+        annotations:
+          reconcile.fluxcd.io/requestedAt: "{{ now(utc=true).strftime('%s') }}"
+  loop:
+    - {api: source.toolkit.fluxcd.io/v1, kind: GitRepository}
+    - {api: kustomize.toolkit.fluxcd.io/v1, kind: Kustomization}
+  loop_control:
+    label: "{{ item.kind }}"
+  changed_when: false
+
 - name: Wait until Flux has applied everything and it is healthy
   kubernetes.core.k8s_info:
     kubeconfig: "{{ homelab_kubeconfig }}"
