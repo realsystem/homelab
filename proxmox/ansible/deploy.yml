@@ -1,0 +1,117 @@
+---
+# Run the repository's own ./deploy inside the server VM. Nothing here replaces it.
+- name: Bootstrap the server with the existing deploy
+  hosts: server
+  become: true
+  gather_facts: true
+  vars:
+    deploy_dir: "/home/{{ pve_cluster.admin_user }}/homelab"
+    deploy_instance: "{{ lookup('ansible.builtin.env', 'HOMELAB_INSTANCE_FILE') }}"
+    deploy_age: "{{ lookup('ansible.builtin.env', 'HOMELAB_AGE_KEY_FILE') }}"
+    deploy_signing: "{{ lookup('ansible.builtin.env', 'HOMELAB_GIT_SIGNING_KEY_FILE') }}"
+  tasks:
+    - name: Require an instance file
+      ansible.builtin.assert:
+        that: deploy_instance | length > 0
+        fail_msg: Set HOMELAB_INSTANCE_FILE in proxmox/.env
+
+    - name: Install git
+      ansible.builtin.apt:
+        name: git
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Check out the repository
+      ansible.builtin.git:
+        repo: "{{ pve_cluster.repo_url }}"
+        dest: "{{ deploy_dir }}"
+        version: "{{ pve_cluster.repo_ref }}"
+      become: true
+      become_user: "{{ pve_cluster.admin_user }}"
+
+    - name: Create the state directory
+      ansible.builtin.file:
+        path: /etc/homelab
+        state: directory
+        mode: "0700"
+
+    - name: Install the instance values
+      ansible.builtin.copy:
+        src: "{{ deploy_instance }}"
+        dest: /etc/homelab/instance.yml
+        mode: "0600"
+
+    - name: Look for Ansible on the VM
+      ansible.builtin.stat:
+        path: /usr/bin/ansible-playbook
+      register: deploy_ansible
+
+    - name: Deploy, with key files that exist only for this run
+      block:
+        - name: Copy the age key to tmpfs
+          ansible.builtin.copy:
+            src: "{{ deploy_age }}"
+            dest: /run/homelab-age.key
+            mode: "0600"
+          no_log: true
+          when: deploy_age | length > 0
+
+        - name: Copy the tag signing public key
+          ansible.builtin.copy:
+            src: "{{ deploy_signing }}"
+            dest: /run/homelab-signing.asc
+            mode: "0644"
+          when: deploy_signing | length > 0
+
+        - name: Run the read-only preflight
+          ansible.builtin.command:
+            cmd: ./deploy check
+            chdir: "{{ deploy_dir }}"
+          environment: &deploy_env
+            HOMELAB_AGE_KEY_FILE: "{{ '/run/homelab-age.key' if deploy_age | length > 0 else '' }}"
+            HOMELAB_GIT_SIGNING_KEY_FILE: "{{ '/run/homelab-signing.asc' if deploy_signing | length > 0 else '' }}"
+            TS_AUTHKEY: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"
+            TS_OAUTH_CLIENT_ID: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_ID') }}"
+            TS_OAUTH_CLIENT_SECRET: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') }}"
+          register: deploy_preflight
+          changed_when: false
+          # In check mode only run it when it will not install anything first.
+          check_mode: false
+          when: not ansible_check_mode or (deploy_ansible.stat.exists and deploy_age | length == 0)
+
+        - name: Run the deploy
+          ansible.builtin.command:
+            cmd: ./deploy
+            chdir: "{{ deploy_dir }}"
+          environment: *deploy_env
+          async: 5400
+          poll: 30
+          changed_when: true
+          when: not ansible_check_mode  # async and check mode cannot be combined
+      always:
+        - name: Remove the temporary key files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: [/run/homelab-age.key, /run/homelab-signing.asc]
+
+    # Applied from here so clusters/home stays as it is.
+    - name: Add the bulk-nfs storage class
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: "{{ lookup('ansible.builtin.template', 'templates/nfs-flux.yaml.j2') }}"
+      register: deploy_nfs
+      changed_when: "'configured' in deploy_nfs.stdout or 'created' in deploy_nfs.stdout"
+      when: pve_cluster.nfs_server | default('') | length > 0
+
+    - name: Apply the server's labels and taints
+      ansible.builtin.command: "k3s kubectl label node {{ inventory_hostname }} {{ item.key }}={{ item.value }} --overwrite"
+      loop: "{{ vm.labels | default({}) | dict2items }}"
+      register: deploy_label
+      changed_when: "'not labeled' not in deploy_label.stdout and 'unchanged' not in deploy_label.stdout"
+
+    - name: Apply the server's taints
+      ansible.builtin.command: "k3s kubectl taint node {{ inventory_hostname }} {{ item }} --overwrite"
+      loop: "{{ vm.taints | default([]) }}"
+      register: deploy_taint
+      changed_when: "'modified' in deploy_taint.stdout or 'tainted' in deploy_taint.stdout"

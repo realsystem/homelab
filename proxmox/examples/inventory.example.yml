@@ -1,0 +1,62 @@
+---
+# Copy to proxmox/inventory.yml (git-ignored). Addresses below are documentation
+# ranges (RFC 5737): replace every one. The validator rejects them unchanged.
+cluster:
+  template_vmid: 9000
+  image_url: https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img
+  vm_storage: local-lvm          # Proxmox storage for VM disks
+  snippet_storage: local         # directory storage that may hold snippets
+  mgmt_bridge: vmbr0
+  storage_bridge: vmbr10
+  storage_mtu: 9000
+  gateway: 192.0.2.1
+  nameservers: [192.0.2.1]
+  searchdomain: home.arpa
+  admin_user: ops
+  ssh_public_key_file: "~/.ssh/id_ed25519.pub"
+  tls_sans: []                   # extra API names or addresses, e.g. [k3s.home.arpa]
+  api_access: tunnel             # tunnel (firewall unchanged) | direct (tailnet or opened port)
+  repo_url: https://github.com/realsystem/homelab
+  repo_ref: main
+  nfs_server: ""                 # storage node address; empty = no bulk-nfs class
+  nfs_share: ""                  # e.g. /tank/k8s-nfs
+
+proxmox_nodes:
+  pve1: {ssh: root@pve1.home.arpa}
+
+vms:
+  - host: k3s-cp-1               # keep the old machine's hostname when migrating data
+    proxmox_node: pve1
+    vmid: 110
+    role: server                 # server (exactly one) | agent
+    ip: 192.0.2.10/24
+    storage_vlan: null           # VLAN tag on the storage bridge, or null for untagged
+    storage_ip: null             # CIDR on the storage network; null = no second NIC
+    labels: {}
+    taints: []
+    cores: 24
+    memory_mb: 49152
+    os_disk_gib: 100
+    startup: {order: 1, up: 60, down: 180}
+    extra_disks:
+      - {purpose: fast, size_gib: 200, serial: hl-fast}  # >= used size of the old fast pool; must fit the NVMe
+    hostpci: []                  # e.g. ["0000:00:11.4"] after host/20-passthrough.sh
+    disk_passthrough: []         # fallback: /dev/disk/by-id/... entries (no SMART in guest)
+    import_pools: []             # [bulk] when bringing the existing pool into the VM
+
+  # Optional worker. Needs patches/0001 (server firewall). No ZFS pools live here,
+  # so keep it tainted: fast and bulk volumes exist only on the server.
+  # - host: k3s-worker-1
+  #   proxmox_node: pve1
+  #   vmid: 120
+  #   role: agent
+  #   ip: 192.0.2.11/24
+  #   storage_vlan: null
+  #   storage_ip: null
+  #   labels: {homelab.io/pool: worker}
+  #   taints: ["homelab.io/worker=true:NoSchedule"]
+  #   cores: 4
+  #   memory_mb: 8192
+  #   os_disk_gib: 60
+  #   startup: {order: 2, up: 30, down: 90}
+  #   extra_disks: []

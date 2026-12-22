@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Run as root on each Proxmox node. Packages, storage bridge, VPI port type, BMC policy.
+# Does not edit vmbr0 (the installer made it) and does not touch the boot loader.
+# Usage: 10-host-prep.sh [--dry-run]
+set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=../lib/common.sh
+. "$(dirname "$0")/../lib/common.sh"
+if [ "${1:-}" = "--dry-run" ]; then DRY_RUN=1; fi
+[ "$DRY_RUN" = 1 ] || [ "$(id -u)" = 0 ] || die "run as root on the Proxmox node"
+
+STORAGE_BRIDGE="${STORAGE_BRIDGE:-vmbr10}"
+STORAGE_MTU="${STORAGE_MTU:-9000}"
+[ -n "${STORAGE_NIC:-}" ] || die "set STORAGE_NIC in proxmox/.env (see: ip -br link)"
+
+# write_file PATH CONTENT: only when different. Returns 1 if nothing changed.
+write_file() {
+  if [ -f "$1" ] && [ "$(cat "$1")" = "$2" ]; then return 1; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '+ write %s:\n%s\n' "$1" "$2"
+  else
+    printf '%s\n' "$2" > "$1"
+  fi
+}
+
+missing=""
+for p in ipmitool ethtool driverctl python3-yaml; do
+  dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
+done
+if [ -n "$missing" ]; then
+  run apt-get update -qq
+  # shellcheck disable=SC2086
+  run env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $missing
+fi
+
+if [ "${MLX4_FORCE_ETH:-0}" = 1 ]; then
+  if write_file /etc/modprobe.d/mlx4-homelab.conf "options mlx4_core port_type_array=2"; then
+    run update-initramfs -u
+    log "reboot this node for the port type to apply"
+  fi
+fi
+
+driver="$(ethtool -i "$STORAGE_NIC" 2>/dev/null | awk '/^driver:/{print $2}' || true)"
+case "$driver" in
+  mlx4_en | mlx4_core) ;;
+  *) log "warning: $STORAGE_NIC uses driver '${driver:-unknown}', expected mlx4_en" ;;
+esac
+
+iface="auto $STORAGE_NIC
+iface $STORAGE_NIC inet manual
+    mtu $STORAGE_MTU
+
+auto $STORAGE_BRIDGE
+iface $STORAGE_BRIDGE inet ${STORAGE_HOST_CIDR:+static}${STORAGE_HOST_CIDR:-manual}
+${STORAGE_HOST_CIDR:+    address $STORAGE_HOST_CIDR
+}    bridge-ports $STORAGE_NIC
+    bridge-stp off
+    bridge-fd 0
+    bridge-vlan-aware yes
+    bridge-vids 2-4094
+    mtu $STORAGE_MTU"
+
+if grep -qE "^iface $STORAGE_NIC " /etc/network/interfaces 2>/dev/null; then
+  log "$STORAGE_NIC is already defined in /etc/network/interfaces; remove that stanza first"
+  [ "$DRY_RUN" = 1 ] || exit 1
+fi
+grep -qE '^source /etc/network/interfaces.d/\*' /etc/network/interfaces 2>/dev/null \
+  || log "warning: /etc/network/interfaces does not source interfaces.d; add: source /etc/network/interfaces.d/*"
+if write_file "/etc/network/interfaces.d/$STORAGE_BRIDGE" "$iface"; then
+  run ifreload -a
+fi
+
+if [ "${MANAGE_BMC_POWER_POLICY:-1}" = 1 ] && [ -e /dev/ipmi0 ]; then
+  grep -q 'Power Restore Policy *: *always-on' <<<"$(ipmitool chassis status)" \
+    || run ipmitool chassis policy always-on
+fi
+
+grep -qw 'iommu=pt' /proc/cmdline || log "note: add iommu=pt to the kernel command line (docs/proxmox/HOST.md)"
+log "done. Check jumbo frames from here: ping -M do -s $((STORAGE_MTU - 28)) <peer>"

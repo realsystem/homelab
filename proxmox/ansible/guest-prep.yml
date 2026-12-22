@@ -1,0 +1,202 @@
+---
+# Make a fresh VM look like the machine ./deploy expects. Idempotent; supports --check.
+- name: Wait for the VMs
+  hosts: k3s_cluster
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      register: prep_cloudinit
+      changed_when: false
+      check_mode: false
+      # 2 means finished with recoverable warnings; 1 is a real failure.
+      failed_when: prep_cloudinit.rc not in [0, 2]
+
+- name: Prepare every VM
+  hosts: k3s_cluster
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Require a running guest agent
+      ansible.builtin.systemd:
+        name: qemu-guest-agent
+      register: prep_agent
+      failed_when: prep_agent.status.ActiveState | default('') != 'active'
+      check_mode: true
+
+    - name: Look for kernel modules the deploy needs
+      ansible.builtin.command: "modinfo -n {{ item }}"
+      loop: [overlay, br_netfilter, nf_conntrack, vxlan, i6300esb, zfs]
+      register: prep_modinfo
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # Cloud images carry a reduced module set; 26.04 ships ZFS in its own package.
+    - name: Install the full kernel module set when something is missing
+      when: prep_modinfo.results | selectattr('rc', 'ne', 0) | list | length > 0
+      block:
+        - name: Install the generic kernel and ZFS modules
+          ansible.builtin.apt:
+            name: [linux-generic, linux-modules-zfs-generic]
+            update_cache: true
+          register: prep_kernel
+
+        - name: Reboot into the kernel those modules belong to
+          ansible.builtin.reboot:
+            reboot_timeout: 600
+          when: prep_kernel is changed  # noqa no-handler
+
+        - name: Require every module now
+          ansible.builtin.command: "modinfo -n {{ item }}"
+          loop: [overlay, br_netfilter, nf_conntrack, vxlan, i6300esb, zfs]
+          changed_when: false
+          when: not ansible_check_mode
+
+    - name: Load the cluster modules now and at boot
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+        persistent: present
+      loop: [overlay, br_netfilter, nf_conntrack, vxlan]
+
+    - name: Set the bridge and forwarding sysctls
+      ansible.posix.sysctl:
+        name: "{{ item }}"
+        value: "1"
+        sysctl_file: /etc/sysctl.d/80-homelab-vm.conf
+      loop: [net.ipv4.ip_forward, net.bridge.bridge-nf-call-iptables]
+
+    # Proxmox sets manage_etc_hosts, so the template must carry the entries too.
+    - name: Add cluster names to /etc/hosts and to the cloud-init template
+      ansible.builtin.blockinfile:
+        path: "{{ item }}"
+        marker: "# {mark} homelab cluster nodes"
+        block: |
+          {% for h in groups['k3s_cluster'] %}
+          {{ hostvars[h].ansible_host }} {{ h }}
+          {% endfor %}
+      loop: [/etc/hosts, /etc/cloud/templates/hosts.debian.tmpl]
+
+- name: Prepare the server
+  hosts: server
+  become: true
+  gather_facts: false
+  vars:
+    prep_fast: "{{ vm.extra_disks | selectattr('purpose', 'equalto', 'fast') | first }}"
+    prep_passthrough: "{{ (vm.hostpci | default([]) | length) > 0 }}"
+  tasks:
+    - name: Install the storage tools
+      ansible.builtin.apt:
+        name: [gdisk, parted, zfsutils-linux]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Find the virtual disk for the fast pool by its serial
+      ansible.builtin.shell:
+        cmd: "set -o pipefail; lsblk -dnro NAME,SERIAL | awk -v s={{ prep_fast.serial | quote }} '$2 == s {print $1}'"
+        executable: /bin/bash
+      register: prep_fast_disk
+      changed_when: false
+      check_mode: false
+
+    - name: Require exactly one such disk
+      ansible.builtin.assert:
+        that: prep_fast_disk.stdout_lines | length == 1
+        fail_msg: "No single disk with serial {{ prep_fast.serial }}"
+
+    - name: Check for the labelled partition
+      ansible.builtin.stat:
+        path: /dev/disk/by-partlabel/homelab-fast
+      register: prep_fast_part
+
+    - name: Read signatures on the fast disk
+      ansible.builtin.command: "wipefs --noheadings /dev/{{ prep_fast_disk.stdout }}"
+      register: prep_sig
+      changed_when: false
+      check_mode: false
+      when: not prep_fast_part.stat.exists
+
+    - name: Refuse a disk that already holds something
+      ansible.builtin.assert:
+        that: prep_sig.stdout | default('') | length == 0
+        fail_msg: "/dev/{{ prep_fast_disk.stdout }} has signatures but no homelab-fast partition"
+      when: not prep_fast_part.stat.exists
+
+    # The storage role finds this partition and builds the pool on it: no role change.
+    - name: Create the homelab-fast partition
+      community.general.parted:
+        device: "/dev/{{ prep_fast_disk.stdout }}"
+        label: gpt
+        number: 1
+        name: homelab-fast
+        part_start: 1MiB
+        part_end: 100%
+        state: present
+      when: not prep_fast_part.stat.exists
+
+    - name: List imported pools
+      ansible.builtin.command: zpool list -H -o name
+      register: prep_pools
+      changed_when: false
+      check_mode: false
+      failed_when: prep_pools.rc != 0 and not ansible_check_mode
+
+    - name: Import existing pools brought over from the old host
+      ansible.builtin.command: "zpool import -d /dev/disk/by-id {{ item }}"
+      loop: "{{ vm.import_pools | default([]) | difference(prep_pools.stdout_lines) }}"
+      changed_when: true
+
+    - name: Create the k3s config drop-in directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s/config.yaml.d
+        state: directory
+        mode: "0755"
+
+    # "+" appends to the SANs the k3s-io role already sets; config.yaml stays untouched.
+    - name: Add the extra TLS SANs
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml.d/50-homelab-san.yaml
+        content: "{{ {'tls-san+': pve_cluster.tls_sans} | to_nice_yaml }}"
+        mode: "0644"
+      register: prep_san
+      when: pve_cluster.tls_sans | default([]) | length > 0
+
+    - name: Check whether k3s is running
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+      register: prep_k3s
+
+    - name: Restart k3s so the certificate gets the new names
+      ansible.builtin.systemd:
+        name: k3s
+        state: restarted
+      when: prep_san is changed and prep_k3s.stat.exists  # noqa no-handler
+
+    # Ubuntu's smartmontools unit has ConditionVirtualization=no: with a passed-through
+    # controller it would be skipped silently and disks would go unmonitored.
+    - name: Create the smartmontools drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/smartmontools.service.d
+        state: directory
+        mode: "0755"
+      when: prep_passthrough
+
+    - name: Let SMART monitoring run in the VM that owns the disks
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/smartmontools.service.d/10-passthrough.conf
+        content: |
+          [Unit]
+          ConditionVirtualization=
+        mode: "0644"
+      register: prep_smart
+      when: prep_passthrough
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: prep_smart is changed  # noqa no-handler
