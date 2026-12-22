@@ -67,7 +67,7 @@ proxmox/
   vm/         vm.sh
   host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
-  patches/    changes to existing files, NOT applied
+  patches/    firewall change for workers, NOT applied
   tests/      run.sh  mock/
 platform/nfs-storage/enabled/   bulk-nfs StorageClass (csi-driver-nfs)
 ```

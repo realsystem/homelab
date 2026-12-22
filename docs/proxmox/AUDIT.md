@@ -50,7 +50,7 @@ The existing server is described as deployed and holding data. Read
 ## File-by-file matrix
 
 Status: **Unchanged**, **Shim** (works because something outside the file prepares the
-VM), **Review** (check by hand), **Patch** (change proposed, not applied).
+VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Changed** (applied).
 
 | File | Status | Exact change or note |
 |---|---|---|
@@ -84,10 +84,10 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied).
 | `platform/exposure/*` | Unchanged | Tailscale gives the VM a new node identity and address |
 | `platform/telemetry*`, `alerts`, `registry-cache`, `components/*` | Unchanged | |
 | `lab/lab.sh`, `tests/*` | Unchanged | do not cover the Proxmox layer |
-| `.github/workflows/ci.yml` | Patch 0002 | shellcheck and offline tests for `proxmox/` |
+| `.github/workflows/ci.yml` | Changed | shellcheck and offline tests for `proxmox/` |
 | `.gitleaks.toml`, `.yamllint`, `.ansible-lint`, `.sops.yaml` | Unchanged | |
 | `docs/CONFIG.md` | Patch 0001 | one row |
-| `docs/adr/` | Patch 0003 | ADR 0025 and its index row |
+| `docs/adr/` | Changed | ADR 0025 and its index row |
 
 ## Hardware: check before buying or racking
 
@@ -100,17 +100,13 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied).
 | DS2246 | Its drives are often formatted with 520-byte sectors and need reformatting to 512 before ZFS can use them. Check yours |
 | Passthrough | Whether the SATA controller has its own IOMMU group is unknown until `20-passthrough.sh report` runs |
 
-## Proposed changes to existing files
+## Changes to existing files
 
-None is applied. Each patch passes `git apply --check`. Review, then
-`git apply proxmox/patches/<name>.patch`.
-
-- `0001-firewall-cluster-nodes.patch`: needed only for workers.
-- `0002-ci-proxmox-checks.patch`: CI coverage.
-- `0003-adr-proxmox.patch`: records the decision (ADR 0021 requires supersede, not edit).
+The CI checks and ADR 0025 are applied. One patch is still proposed and **not applied**:
+`0001-firewall-cluster-nodes.patch`, needed only for workers. Review it, then
+`git apply proxmox/patches/0001-firewall-cluster-nodes.patch`.
 
 New, beside the existing files: `proxmox/`, `platform/nfs-storage/`, `docs/proxmox/`.
-The code diffs are reproduced below; 0003 adds only the ADR text and its index row.
 
 ```diff
 --- a/ansible/inventory/group_vars/all/homelab.yml	2026-12-21 22:11:50.936771046 -0800
@@ -165,20 +161,4 @@ The code diffs are reproduced below; 0003 adds only the ADR text and its index r
  
  ## Watchdog and alerts (ADR 0012, 0013)
  
-```
-
-```diff
---- a/.github/workflows/ci.yml	2026-12-21 22:11:50.856865165 -0800
-+++ c/.github/workflows/ci.yml	2026-12-21 22:11:51.098797455 -0800
-@@ -56,7 +56,9 @@
-             ansible-playbook --syntax-check "$p"
-           done
-       - name: shellcheck
--        run: shellcheck deploy lab/lab.sh tests/alerts/run.sh tests/local/simulate.sh ansible/roles/base/files/*
-+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/local/simulate.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
-+      - name: Proxmox layer dry runs against stubs
-+        run: proxmox/tests/run.sh
- 
-   manifests:
-     runs-on: ubuntu-latest
 ```

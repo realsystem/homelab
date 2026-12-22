@@ -16,7 +16,7 @@ for arg in "$@"; do
     *) if [ -z "$verb" ]; then verb="$arg"; else target="$arg"; fi ;;
   esac
 done
-[ -n "$verb" ] && [ -n "$target" ] || die "usage: $0 [--dry-run] create|status|destroy|rebuild <host|all>"
+if [ -z "$verb" ] || [ -z "$target" ]; then die "usage: $0 [--dry-run] create|status|destroy|rebuild <host|all>"; fi
 need python3
 
 exists() { on_node qm status "$VM_ID" >/dev/null 2>&1; }

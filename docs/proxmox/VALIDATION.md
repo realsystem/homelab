@@ -19,7 +19,7 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 | Tested offline | How |
 |---|---|
 | Inventory rules, dry runs, create/re-create/destroy guards, rebuild | `proxmox/tests/run.sh` with a stub `qm` |
-| Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check |
+| Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |
 
 **Not tested:** anything against a real Proxmox host or VM, the cloud image boot, the guest
