@@ -36,6 +36,19 @@ stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWAR
 Fewer than four HDDs: set `homelab_bulk_disk_count`. A small NVMe: lower
 `homelab_fast_min_free_gib` and the telemetry and registry-cache sizes (see CONFIG).
 
+## Optional: k3s in a VM on Proxmox VE
+
+Proxmox VE runs on the metal and the same `./deploy` runs inside a cloud-init VM. The layer
+in `proxmox/` builds the VM template, clones and prepares VMs, and can join worker VMs.
+**Not yet run on Proxmox or on the hardware** ([what is tested](docs/proxmox/VALIDATION.md#what-has-been-tested)).
+
+Installing Proxmox erases its target disk. If the server already holds data, read
+[MIGRATION](docs/proxmox/MIGRATION.md) first. Then:
+
+1. [Install Proxmox](docs/proxmox/INSTALL.md) and [prepare the hosts](docs/proxmox/HOST.md).
+2. [Create the VMs and deploy](proxmox/README.md).
+3. [Operate](docs/proxmox/OPERATIONS.md) and [validate](docs/proxmox/VALIDATION.md).
+
 ## Telemetry ingest
 
 The real purpose of the server: remote sites push time series here
@@ -72,7 +85,8 @@ MQTT.
 - [Requirements](docs/REQUIREMENTS.md), [Telemetry ingest contract](docs/contracts/telemetry-ingest.md), [Conformance suite](tests/conformance/README.md)
 - This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
-- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana)
+- Proxmox: [audit](docs/proxmox/AUDIT.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md)
+- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana, 0025 Proxmox VMs, proposed)
 
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;

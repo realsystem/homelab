@@ -56,7 +56,9 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck deploy lab/lab.sh tests/alerts/run.sh tests/local/simulate.sh ansible/roles/base/files/*
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/local/simulate.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
+      - name: Proxmox layer dry runs against stubs
+        run: proxmox/tests/run.sh
 
   manifests:
     runs-on: ubuntu-latest
