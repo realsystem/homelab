@@ -1,0 +1,7 @@
+---
+# Overrides to ADD to your existing /etc/homelab/instance.yml when the host is a VM.
+# ./deploy passes this file with -e, so it wins over role defaults.
+base_watchdog_modules: [i6300esb]    # virtual watchdog that vm.sh attaches
+homelab_ups_enabled: false           # the UPS cable is on the Proxmox host; run NUT there
+# Only with patches/0001 and workers: addresses allowed to reach API, kubelet, VXLAN.
+# homelab_cluster_allow_v4: [192.0.2.11/32]

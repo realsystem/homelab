@@ -1,0 +1,29 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homelab-nfs-vars
+  namespace: flux-system
+data:
+  HOMELAB_NFS_SERVER: {{ pve_cluster.nfs_server | to_json }}
+  HOMELAB_NFS_SHARE: {{ pve_cluster.nfs_share | to_json }}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: nfs-storage
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 15m
+  prune: true
+  wait: true
+  path: ./platform/nfs-storage/enabled
+  sourceRef:
+    kind: GitRepository
+    name: homelab
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: homelab-nfs-vars

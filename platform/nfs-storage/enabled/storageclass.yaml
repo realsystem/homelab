@@ -1,0 +1,16 @@
+---
+# Served by the storage node. Never the default: fast stays the default (ADR 0002).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: bulk-nfs
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: ${HOMELAB_NFS_SERVER:=nfs.invalid}
+  share: ${HOMELAB_NFS_SHARE:=/export/k8s-nfs}
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+mountOptions:
+  - nfsvers=4.1
+  - hard

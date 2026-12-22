@@ -1,0 +1,47 @@
+# Validation and troubleshooting
+
+## Run
+
+```sh
+proxmox/validate.sh --dry-run                        # list the checks
+proxmox/validate.sh                                  # creates short-lived probe pods
+proxmox/validate.sh --reboot-test k3s-cp-1 --yes     # reboots the VM and re-checks
+proxmox/validate.sh --reboot-test k3s-worker-1 --yes
+```
+
+Covers: VM state, guest agent address, cloud-init, unique machine-ids, NIC speed and
+errors (when `STORAGE_NIC` is set), nodes, CoreDNS, flannel, stuck pods, DNS from a pod,
+`./deploy status` (pools, PVC write on each class, Flux, listeners), `bulk-nfs`, reboot
+recovery. Flannel is built into k3s, so there are no CNI pods to check.
+
+## What has been tested
+
+| Tested offline | How |
+|---|---|
+| Inventory rules, dry runs, create/re-create/destroy guards, rebuild | `proxmox/tests/run.sh` with a stub `qm` |
+| Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check |
+| Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |
+
+**Not tested:** anything against a real Proxmox host or VM, the cloud image boot, the guest
+playbooks, passthrough, the NIC, NFS, the Flux `bulk-nfs` layer, worker join, migration.
+Treat the first run as a test on a system whose data is safe elsewhere.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Two VMs get the same DHCP lease, or a node replaces another | cloned machine-id | The template never boots, so this should not happen. If it did: `sudo truncate -s0 /etc/machine-id; sudo systemd-machine-id-setup; sudo reboot` before joining |
+| SSH or apt fails right after first boot | cloud-init still configuring network or apt | `cloud-init status --long`; `journalctl -u cloud-init`; re-run `prep` |
+| `qm agent` times out | agent not installed yet (vendor snippet) | `qm config <id> \| grep cicustom`; the snippets content type must be on the storage |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | VM rebuilt | `ssh-keygen -R <address>` after confirming you rebuilt it |
+| kubelet complains about swap or cgroups | swap re-enabled, or an old template | `swapon --show`; `stat -fc %T /sys/fs/cgroup` (expect `cgroup2fs`); re-run `./deploy` |
+| `modprobe zfs` fails | reduced cloud kernel | `prep` installs `linux-generic linux-modules-zfs-generic` and reboots; check `uname -r` |
+| `prep`: no disk with serial `hl-fast` | disk missing or serial not exposed | `lsblk -o NAME,SIZE,SERIAL`; `qm config <id>` |
+| Preflight: no room for the fast pool | partition missing | re-run `prep`; `ls -l /dev/disk/by-partlabel/` |
+| `zpool import`: pool was in use by another system | not exported on the old host or VM | confirm nothing else has it, then `zpool import -f bulk` |
+| Pods hang on an NFS volume | node 2 down or stale handle | `hard` mounts wait; restore node 2, then delete the pod. Last resort `umount -f -l` |
+| `mount.nfs: access denied` | client not in `NAS_NFS_CLIENTS` | `zfs get sharenfs`; `exportfs -v` |
+| Worker never Ready | server firewall | patch 0001 and `homelab_cluster_allow_v4`; `sudo nft list set inet homelab cluster_v4` |
+| LAN address unreachable | Proxmox firewall filtering on the VM NIC | keep `firewall=0` on that NIC |
+| Large transfers stall, ping works | MTU mismatch | `ping -M do -s 8972`; lower to 1500 |
+| Heartbeat says backup stale after migration | replica target collision | see MIGRATION step 3 |

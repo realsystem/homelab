@@ -1,0 +1,111 @@
+---
+# Join or upgrade workers with the vendored k3s-io agent role, one at a time.
+- name: Read what agents need from the server
+  hosts: server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Require the server firewall to admit the agents (patches/0001)
+      ansible.builtin.command: nft list set inet homelab cluster_v4
+      register: join_fw
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: groups['agent'] | length > 0
+
+    - name: Stop with an explanation when it does not
+      ansible.builtin.assert:
+        that: join_fw.rc == 0
+        fail_msg: >-
+          The server firewall drops agent traffic. Apply proxmox/patches/0001, set
+          homelab_cluster_allow_v4 in instance.yml to the agent addresses, and re-run the deploy.
+      when: groups['agent'] | length > 0 and not ansible_check_mode
+
+    - name: Read the node token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: join_token
+      no_log: true
+      when: groups['agent'] | length > 0 and not ansible_check_mode
+
+- name: Join the agents
+  hosts: agent
+  become: true
+  serial: 1
+  gather_facts: true
+  vars_files:
+    - ../../ansible/inventory/group_vars/all/homelab.yml
+  vars:
+    join_server: "{{ groups['server'][0] }}"
+  tasks:
+    - name: Check this agent can reach the API (its address must be in homelab_cluster_allow_v4)
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[join_server].ansible_host }}"
+        port: 6443
+        timeout: 15
+      when: not ansible_check_mode
+
+    - name: Read the installed k3s version
+      ansible.builtin.command: k3s --version
+      register: join_installed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Report what a real run would do
+      ansible.builtin.debug:
+        msg: "Would install or converge k3s agent {{ k3s_version }} on {{ inventory_hostname }}"
+      when: ansible_check_mode
+
+    - name: Converge this agent
+      when: not ansible_check_mode
+      block:
+        - name: Drain before an upgrade
+          ansible.builtin.command: >-
+            k3s kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s
+          delegate_to: "{{ join_server }}"
+          changed_when: true
+          when: join_installed.rc == 0 and k3s_version not in join_installed.stdout
+
+        - name: Install k3s prerequisites
+          ansible.builtin.include_role:
+            name: k3s.orchestration.prereq
+
+        - name: Install and start the agent
+          ansible.builtin.include_role:
+            name: k3s.orchestration.k3s_agent
+          vars:
+            api_endpoint: "{{ hostvars[join_server].ansible_host }}"
+            token: "{{ hostvars[join_server].join_token.content | b64decode | trim }}"
+            agent_config_yaml: |
+              node-name: {{ inventory_hostname }}
+              node-ip: {{ ansible_host }}
+
+        - name: Wait for the node to be Ready
+          ansible.builtin.command: "k3s kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout=300s"
+          delegate_to: "{{ join_server }}"
+          register: join_ready
+          until: join_ready.rc == 0
+          retries: 6
+          delay: 10
+          changed_when: false
+
+        - name: Apply labels
+          ansible.builtin.command: "k3s kubectl label node {{ inventory_hostname }} {{ item.key }}={{ item.value }} --overwrite"
+          delegate_to: "{{ join_server }}"
+          loop: "{{ vm.labels | default({}) | dict2items }}"
+          register: join_label
+          changed_when: "'not labeled' not in join_label.stdout and 'unchanged' not in join_label.stdout"
+
+        - name: Apply taints
+          ansible.builtin.command: "k3s kubectl taint node {{ inventory_hostname }} {{ item }} --overwrite"
+          delegate_to: "{{ join_server }}"
+          loop: "{{ vm.taints | default([]) }}"
+          register: join_taint
+          changed_when: "'modified' in join_taint.stdout or 'tainted' in join_taint.stdout"
+
+        - name: Allow scheduling again
+          ansible.builtin.command: "k3s kubectl uncordon {{ inventory_hostname }}"
+          delegate_to: "{{ join_server }}"
+          register: join_uncordon
+          changed_when: "'already' not in join_uncordon.stdout"

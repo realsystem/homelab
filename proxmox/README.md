@@ -1,0 +1,80 @@
+# Proxmox layer: k3s in cloud-init VMs
+
+Proxmox VE runs on the metal. k3s runs in VMs built from an Ubuntu 26.04 cloud image.
+Inside the server VM the repository's own `./deploy` runs as before. Nothing here
+replaces an Ansible role or a Flux layer.
+
+**Status: not yet run on Proxmox or on the hardware.** See
+[what was and was not tested](../docs/proxmox/VALIDATION.md#what-has-been-tested).
+
+## Read first
+
+| Document | When |
+|---|---|
+| [AUDIT](../docs/proxmox/AUDIT.md) | What changes and what does not; hardware conflicts |
+| [MIGRATION](../docs/proxmox/MIGRATION.md) | **Before touching the running server** |
+| [INSTALL](../docs/proxmox/INSTALL.md) | Installing Proxmox, including the 4U's rEFInd boot |
+| [HOST](../docs/proxmox/HOST.md) | Preparing the nodes |
+| [OPERATIONS](../docs/proxmox/OPERATIONS.md) | Storage, backup, upgrade, power |
+| [VALIDATION](../docs/proxmox/VALIDATION.md) | Checks and troubleshooting |
+
+## Requirements
+
+- Operator machine: `ansible-core`, `python3-yaml`, `ssh`, the collections already
+  vendored in this repository.
+- Root SSH to each Proxmox node. Scripts in `host/` run on the node itself.
+
+## Use
+
+```sh
+cp proxmox/.env.example proxmox/.env && chmod 600 proxmox/.env
+cp proxmox/examples/inventory.example.yml proxmox/inventory.yml
+cp proxmox/examples/instance.vm.example.yml /secure/path/instance.yml  # merge your values
+
+python3 proxmox/lib/inventory.py validate
+proxmox/orchestrate.sh --dry-run            # print the Proxmox commands, touch nothing
+proxmox/orchestrate.sh template vms prep    # template, VMs, guest preparation
+proxmox/orchestrate.sh deploy agents kubeconfig
+proxmox/validate.sh
+```
+
+`repo_url` and `repo_ref` must point at a pushed branch that contains
+`platform/nfs-storage` (and the firewall patch if you use workers).
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `orchestrate.sh [--dry-run\|--check] [stage...]` | stages: `template vms prep deploy agents kubeconfig` |
+| `template/build-template.sh [--force] <vm-host>` | build the template on that VM's node |
+| `vm/vm.sh create\|status <host\|all>` | clone and configure; safe to re-run |
+| `vm/vm.sh destroy <host> --yes [--unprotect]` | delete the VM **and its virtual disks** |
+| `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
+| `validate.sh [--reboot-test <host> --yes]` | health checks |
+| `tests/run.sh` | offline tests with a stub `qm` |
+
+`--check` runs the guest playbooks in Ansible check mode. It cannot predict what
+`./deploy` would change on a VM that has never been deployed.
+
+## Layout
+
+```
+proxmox/
+  .env.example  .gitignore  orchestrate.sh  validate.sh
+  examples/   inventory.example.yml  instance.vm.example.yml
+  lib/        common.sh  inventory.py
+  template/   build-template.sh  vendor-data.cfg
+  vm/         vm.sh
+  host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
+  ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
+  patches/    changes to existing files, NOT applied
+  tests/      run.sh  mock/
+platform/nfs-storage/enabled/   bulk-nfs StorageClass (csi-driver-nfs)
+```
+
+Secrets: `.env`, `inventory.yml`, `instance.yml` and `out/` are git-ignored. The age key
+is copied to the VM's tmpfs for one run and then removed (the repository's `./deploy`
+installs its own copy in `/etc/homelab`). SOPS/age stays as it is; no Vault.
+
+No Terraform/OpenTofu wrapper is provided: cloning is `vm.sh` around `qm`, which needs
+no API token or state file.
