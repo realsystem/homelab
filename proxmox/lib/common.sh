@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Shared helpers. Source it; do not run it.
 PVE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC2034  # read by the scripts that source this file
 REPO_DIR="$(dirname "$PVE_DIR")"
 DRY_RUN="${DRY_RUN:-0}"
 
