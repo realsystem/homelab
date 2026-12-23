@@ -265,7 +265,8 @@ Needed when the homelab servers themselves are to be installed (ADR 0029). The m
    are not enough for port 67: a client asks before it has an address.
 
 **Install Proxmox.** As above, but press `p` (screen) or `c` (serial console) in the menu, and follow
-[INSTALL](proxmox/INSTALL.md) from section 2. Pull the trays of all data disks first.
+[INSTALL](proxmox/INSTALL.md) from section 2. Pull the trays of all data disks first. The machine needs
+more than 8 GB of RAM: with 7 GB the installer stops with "No space left on device".
 
 ## Trust the internal CA on your devices
 

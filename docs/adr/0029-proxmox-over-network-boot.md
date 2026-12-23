@@ -29,7 +29,7 @@ adding Proxmox's repository to the boot server. The serial entry needs no monito
 - A second repository for the boot server: the role and its tests are here.
 
 ## Consequences
-The client holds the ISO in memory: allow 8 GB of RAM. Whoever runs `pxe-server` opens the ports in
+The client holds the ISO in memory: it needs more than 8 GB of RAM (7 GB failed). Whoever runs `pxe-server` opens the ports in
 that machine's firewall.
 
 ## Revisit when
