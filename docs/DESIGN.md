@@ -181,6 +181,7 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Fleet integration | edge_server heartbeat protocol, Autonomy lab contract | 0019 |
 | Role in Autonomy | this host is the home hub; k3s is its runtime | 0020 |
 | Documentation | supersede, revisit, evidence tags, requirement ids | 0021 |
+| Network boot | opt-in proxy DHCP and iPXE on the host | 0026 |
 
 ## 8. Repository layout
 
@@ -197,7 +198,7 @@ homelab/
   ansible.cfg                       at the repo root so tools and CI find it
   ansible/                          playbooks, roles, inventory, pinned collections
                                     (preflight, base, storage, network, cluster, gitops,
-                                    protect, verify)
+                                    protect, pxe, verify)
   platform/                         Flux layers: openebs-zfs, storage-classes, metallb,
                                     gateway/<on|off>, lan/<on|off>, exposure/<mode>,
                                     components/ (expose-private, tenant-quota)

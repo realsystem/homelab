@@ -29,3 +29,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0023](0023-stale-source-alerts.md) | Stale-source alerts: vmalert and Alertmanager to ntfy | accepted |
 | [0024](0024-grafana-dashboards.md) | Grafana with a provisioned datasource and dashboard | accepted |
 | [0025](0025-proxmox-vm-host.md) | k3s runs in VMs on Proxmox VE | proposed |
+| [0026](0026-network-boot.md) | Opt-in network boot: proxy DHCP, iPXE, local disk as default | proposed |

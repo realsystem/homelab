@@ -42,6 +42,9 @@ homelab_lan_domain: lab.home.arpa
 #   registry-1.docker.io:
 #     auth: {username: "<user>", password: "<access token>"}
 
+# Network boot: offer the Ubuntu installer to other machines on the LAN (docs/RUNBOOKS.md)
+# homelab_pxe_enabled: true
+
 # Telemetry sink (docs/contracts/telemetry-ingest.md). A token per site is created on the
 # first deploy; read it with: sudo cat /etc/homelab/secrets/telemetry/<site>.token
 # homelab_telemetry_enabled: true

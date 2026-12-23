@@ -1,0 +1,13 @@
+[Unit]
+Description=Homelab network boot (proxy DHCP and TFTP)
+Wants=network-online.target
+After=network-online.target
+OnFailure=homelab-notify@%n.service
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file={{ pxe_conf_dir }}/dnsmasq.conf --pid-file= --log-facility=-
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

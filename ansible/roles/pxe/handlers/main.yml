@@ -1,0 +1,11 @@
+---
+- name: Restart homelab-pxe
+  ansible.builtin.systemd:
+    name: homelab-pxe
+    daemon_reload: true
+    state: restarted
+
+- name: Reload nginx
+  ansible.builtin.systemd:
+    name: nginx
+    state: reloaded

@@ -21,5 +21,7 @@
       tags: [gitops]
     - role: protect
       tags: [protect]
+    - role: pxe
+      tags: [pxe]
     - role: verify
       tags: [verify]

@@ -49,6 +49,12 @@ Installing Proxmox erases its target disk. If the server already holds data, rea
 2. [Create the VMs and deploy](proxmox/README.md).
 3. [Operate](docs/proxmox/OPERATIONS.md) and [validate](docs/proxmox/VALIDATION.md).
 
+## Optional: install other machines over the network
+
+`homelab_pxe_enabled: true` makes this server offer the Ubuntu installer to machines that
+boot from the network, next to your router's own DHCP. A machine left alone boots its own
+disk. Setup and troubleshooting: [RUNBOOKS](docs/RUNBOOKS.md#network-boot-install-another-machine).
+
 ## Telemetry ingest
 
 The real purpose of the server: remote sites push time series here
@@ -86,7 +92,7 @@ MQTT.
 - This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
 - Proxmox: [audit](docs/proxmox/AUDIT.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md)
-- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana, 0025 Proxmox VMs, proposed)
+- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana, 0025 Proxmox VMs, proposed, 0026 network boot, proposed)
 
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;

@@ -185,6 +185,14 @@ homelab_ts_authkey: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"
 homelab_ts_oauth_client_id: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_ID') }}"
 homelab_ts_oauth_client_secret: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') }}"
 
+# --- Network boot for other machines (ADR 0026) ---------------------------------
+# PXE menu with the Ubuntu installer. Works next to your router's DHCP server.
+homelab_pxe_enabled: false
+homelab_pxe_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"   # must be on the clients' LAN
+homelab_pxe_http_port: 8069
+homelab_pxe_iso_url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
+homelab_pxe_iso_sha256: ""              # empty = check against SHA256SUMS next to the ISO
+
 # --- Cluster ----------------------------------------------------------------
 k3s_version: v1.36.7+k3s1               # name required by the k3s-io collection
 homelab_kubeconfig: /etc/rancher/k3s/k3s.yaml
