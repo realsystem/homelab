@@ -5,13 +5,11 @@
 # installed), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.
 # The ISO is a stand-in holding a real kernel and a tiny initrd, not the Ubuntu installer.
 # Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip genisoimage busybox-static cpio
-# qemu-system-x86 ovmf curl.   KERNEL=/path/to/vmlinuz overrides the running kernel's image,
-# ACCEL=kvm uses hardware acceleration.
+# qemu-system-x86 ovmf curl.   KERNEL=/path/to/vmlinuz overrides the running kernel's image.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# Emulation by default: with nested KVM on the CI runner the kernel loaded but never reached init.
-accel="${ACCEL:-tcg}"
+accel=tcg; [ -w /dev/kvm ] && accel=kvm
 kernel="${KERNEL:-/boot/vmlinuz-$(uname -r)}"
 w=$(mktemp -d); chmod 755 "$w"
 pids=()
@@ -106,7 +104,8 @@ boot() { # firmware, choice (local|ubuntu)
   fi
   : > "$w/access.log"; rm -f "$w/serial.log" "$mon"; mkfifo "$mon"
   exec 9<> "$mon"
-  ip netns exec pxe-lan qemu-system-x86_64 -accel "$accel" -m 1024 -display none -no-reboot "${fw[@]}" -boot n \
+  # -cpu max: the busybox of an x86-64-v3 Ubuntu needs AVX, which the default model lacks.
+  ip netns exec pxe-lan qemu-system-x86_64 -accel "$accel" -cpu max -m 1024 -display none -no-reboot "${fw[@]}" -boot n \
     -netdev tap,id=n,ifname=tap0,script=no,downscript=no -device "virtio-net-pci,netdev=n,mac=52:54:00:12:34:56$rom" \
     -device virtio-rng-pci \
     -serial "file:$w/serial.log" -monitor stdio <&9 > "$w/qemu.log" 2>&1 &
