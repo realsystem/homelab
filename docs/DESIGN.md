@@ -1,6 +1,6 @@
 # Homelab platform: design
 
-Status: draft v2 (after design review). Evidence tags (ADR 0021): [V] verified by a check,
+Status: v3, 2026-12-22, implemented except where a section says otherwise. Evidence tags (ADR 0021): [V] verified by a check,
 [R] external source, [D] decision of this design, [A] assumption, [Q] open question.
 Requirements with ids: [REQUIREMENTS.md](REQUIREMENTS.md). Software side only. Hardware facts below were supplied by the
 owner; items tagged **[A]** have not been checked on the machine.
@@ -76,15 +76,15 @@ Each layer is installed by a different mechanism and can be rebuilt on its own:
 | 0 Host | Ansible (idempotent, re-runnable) | `ansible/` |
 | 1 Cluster | k3s-io Ansible collection, config as template | `ansible/` |
 | 2 Platform | Flux Kustomizations | `platform/` |
-| 3 Workloads | Flux Kustomizations, opt-in modules | `modules/`, `clusters/` |
+| 3 Workloads | Flux layers, opt-in | `platform/telemetry*`, `clusters/` |
 
 ## 4. Storage
 
 ### Pools
 
 - **`fast`** (NVMe): one ZFS pool on a partition of the NVMe, `ashift=12`,
-  `compression=zstd`. Holds VictoriaMetrics data, Grafana state, Mosquitto
-  persistence, other latency-sensitive PVCs. Root filesystem stays ext4 (about
+  `compression=zstd`. Holds VictoriaMetrics data, Grafana state and
+  other latency-sensitive PVCs. Root filesystem stays ext4 (about
   100 GB) so the host boots without ZFS import issues.
 - **`bulk`** (4 x 2 TB HDD): one ZFS pool of **two mirrored pairs**
   (about 4 TB usable). Holds snapshots, backups, Parquet/CSV archives,
@@ -118,7 +118,6 @@ how much of each class an app can claim.
 
 ## 5. Backup and recovery
 
-- Application level: `vmbackup` CronJob writes TSDB snapshots to a `bulk` PVC.
 - Filesystem level: sanoid snapshots of both pools; `syncoid` replicates
   `fast/k8s` to `bulk/replica` hourly. This covers the single-NVMe risk.
 - Cluster level: etcd snapshots from k3s to `bulk` every 6 h; the desired state
@@ -128,10 +127,9 @@ how much of each class an app can claim.
 - Keys: the age key is generated on another machine and brought in, so a copy
   exists off the box from the start (ADR 0008).
 - Watchdog: heartbeat to another device; ZFS events to ntfy (ADR 0012).
-- Optional module, off by default: restic to any S3/SFTP/rclone target.
+- Off-site: restic to a target you own, off by default (CONFIG.md, RUNBOOKS.md).
 
-Restore must be tested, not assumed. The first CI milestone for the telemetry
-module is backup, wipe, restore.
+Restore must be tested, not assumed: a restore drill runs quarterly (ADR 0018).
 
 ## 6. Network exposure (ADR 0003)
 
@@ -145,15 +143,15 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 - k3s: `servicelb` and the bundled Traefik disabled. `kube-proxy`
   `nodeport-addresses` restricted so NodePorts do not bind on every
   interface. `node-ip` set explicitly.
-- Private services (ingest, Grafana): `homelab_exposure` = `tailscale`
+- Private services (ingest): `homelab_exposure` = `tailscale`
   (operator, uses Tailscale's coordination service), `wireguard` (plain WireGuard,
   MetalLB pool reachable only through the tunnel) or `none` (default). Modules label
   Services `homelab.io/expose=private` and never name a mode.
-- Ingest auth: **vmauth** with per-token bearer auth and rate limits. TLS comes
-  from Tailscale certs, or from cert-manager with an internal CA for plain
-  WireGuard.
+- Ingest auth: **vmauth** with one bearer token per site; no rate limits. The
+  endpoint is plain HTTP inside the tunnel, which encrypts it (WireGuard or Tailscale).
 - LAN services: opt-in MetalLB layer-2 pool plus one shared Envoy Gateway on a
-  fixed LAN address; apps attach HTTPRoutes. Plain HTTP until an internal CA is added.
+  fixed LAN address; apps attach HTTPRoutes. HTTPS from an internal CA when a
+  LAN domain is set (ADR 0014).
 - NetworkPolicy: default-deny per namespace, explicit allows.
 
 ## 7. Platform choices (summary; details in `adr/`)
@@ -164,11 +162,11 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Storage tiers | NVMe `fast` (default class) + HDD `bulk`, ZFS, OpenEBS ZFS LocalPV, replication | 0002 |
 | Exposure | pluggable private path (tailscale / wireguard / none), opt-in LAN gateway | 0003 |
 | GitOps and secrets | Flux + SOPS/age | 0004 |
-| Telemetry charts | plain Helm charts, no VM operator | 0005 |
+| Telemetry packaging | plain manifests, no charts or operator | 0022 |
 | TSDB | VictoriaMetrics single-node (accepts old and out-of-order samples) | 0006 |
 | Host automation | Ansible plus one POSIX shim, no custom tools | 0007 |
 | First-run inputs and secrets | bring-your-own age key; env vars for Tailscale credentials | 0008 |
-| Test tooling | lint, flux-local, vmalert-tool, Chainsaw, Hurl, gitleaks | 0009 |
+| Test tooling | lint, kubeconform, vmalert-tool, Hurl, a Docker lab, gitleaks | 0009 |
 | Secrets server | SOPS now; OpenBao optional later; not HashiCorp Vault | 0010 |
 | Instance values | `/etc/homelab/instance.yml` on the host, outside Git | 0011 |
 | Recovery and watchdog | replication, host backup, external heartbeat | 0012 |
@@ -181,44 +179,32 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Fleet integration | edge_server heartbeat protocol, Autonomy lab contract | 0019 |
 | Role in Autonomy | this host is the home hub; k3s is its runtime | 0020 |
 | Documentation | supersede, revisit, evidence tags, requirement ids | 0021 |
-| Network boot | opt-in proxy DHCP and iPXE on the host | 0026 |
+| Alerts and dashboards | vmalert and Alertmanager to ntfy; provisioned Grafana | 0023, 0024 |
+| Hypervisor (proposed) | k3s in VMs on Proxmox VE | 0025 |
+| Network boot | opt-in proxy DHCP and iPXE on the host | 0028 |
 
 ## 8. Repository layout
 
 ```
-homelab/
-  README.md
-  docs/
-    DESIGN.md                       this file
-    requirements/telemetry-ingest.md   original target spec
-    adr/                            decision records
-    RUNBOOKS.md                     restore, rollback, Phase 2 migration, triage
-    instance.example.yml            template for /etc/homelab/instance.yml
-  deploy                            ~15-line POSIX shim: installs Ansible, runs a playbook
-  ansible.cfg                       at the repo root so tools and CI find it
-  ansible/                          playbooks, roles, inventory, pinned collections
-                                    (preflight, base, storage, network, cluster, gitops,
-                                    protect, pxe, verify)
-  platform/                         Flux layers: openebs-zfs, storage-classes, metallb,
-                                    gateway/<on|off>, lan/<on|off>, exposure/<mode>,
-                                    components/ (expose-private, tenant-quota)
-  modules/                          generic, opt-in, parameterised
-    telemetry/                      tsdb, grafana, alerting, mqtt, ingress, backup components
-  clusters/
-    home/                           this lab's enabled layers and modules (no addresses)
-  examples/
-    remote-sites-farm/              overlay for the driving use case
-    generic-iot/
-  clients/                          vmagent template + systemd/compose unit, label contract
-  tests/                            kind/k3d acceptance tests, grep guard, prod guard
-  .github/                          CI (pinned actions), Dependabot, gitleaks
+deploy                POSIX shim: installs Ansible, runs a playbook
+ansible.cfg           at the repo root so tools and CI find it
+ansible/              playbooks, roles (preflight, base, power, storage, network, cluster,
+                      gitops, protect, pxe, verify), inventory, vendored collections
+clusters/home/        the Flux layers and their order
+platform/             layer contents, one directory per variant: openebs-zfs, storage-classes,
+                      metallb, gateway, lan, exposure, cert-manager, telemetry,
+                      telemetry-alerts, telemetry-grafana, registry-cache, alerts,
+                      nfs-storage (Proxmox only), components/
+proxmox/              optional: k3s in VMs on Proxmox VE
+lab/                  the platform in Docker
+tests/                alert rules, conformance, exposure, network boot, e2e fixtures, local simulator
+docs/                 design, automation, config, runbooks, requirements, contracts/, adr/, proxmox/
+.github/              CI (pinned actions), Dependabot
 ```
 
-Why one repo: the host, cluster and modules are one lifecycle for a single
-operator, and a standalone repo keeps `modules/` reusable. The rule from the
-requirements still applies: `modules/` and `platform/` are generic. Anything
-site-, farm- or hardware-specific lives in `examples/`, and instance values
-(addresses, peers, URLs) live on the host in `/etc/homelab/instance.yml` (ADR 0011).
+Why one repo: the host, cluster and layers are one lifecycle for a single operator. `platform/`
+is generic. Anything specific to an instance (addresses, peers, URLs, site names) lives on the
+host in `/etc/homelab/instance.yml` (ADR 0011).
 
 ## 9. Resource budget (64 GB, indicative)
 
@@ -227,35 +213,23 @@ site-, farm- or hardware-specific lives in `examples/`, and instance values
 | Host + k3s + CNI | about 3 GB |
 | ZFS ARC (capped) | 8 GB |
 | Flux, OpenEBS, MetalLB, Envoy Gateway, Tailscale operator | about 2 GB |
-| Telemetry (VictoriaMetrics, vmauth, vmalert, Grafana, Alertmanager, Mosquitto) | 8 to 10 GB |
+| Telemetry (VictoriaMetrics, vmauth, vmalert, Grafana, Alertmanager) | 8 to 10 GB |
 | **Free for other workloads** | about 40 GB |
 
 PriorityClasses make ingest win under pressure; each tenant namespace includes
 the `tenant-quota` component (ResourceQuota plus LimitRange defaults).
 
-## 10. Phased delivery
+## 10. State of delivery
 
-1. Host: Ansible roles and the `deploy` shim for Ubuntu 26.04, ZFS pools, k3s,
-   nftables, per [AUTOMATION.md](AUTOMATION.md). Runbook for the hardware
-   checks in section 2.
-2. Platform: Flux, SOPS/age, storage classes, MetalLB, Envoy Gateway, exposure
-   modes, replication, watchdog.
-3. Telemetry core: VictoriaMetrics, vmauth, backfill / outage-replay / auth
-   tests running on k3d in CI.
-4. Grafana provisioning and alerting, including the stale-source rule with
-   `STALE_AFTER` and `EXPECTED_OFFLINE`.
-5. Backup, restore and `migrate-host`.
-6. MQTT, raw archive export, second example overlay, sizing notes.
+Done: host, platform, telemetry core with contract tests in CI, alerting, Grafana, restore
+drills and upgrades with rollback. What has run on hardware: [AUTOMATION.md](AUTOMATION.md)
+section 12.
+
+Not built: MQTT ingest, raw archive export, client templates (RUNBOOKS.md shows a vmagent
+command line instead).
 
 ## 11. Open items
 
-- Exact X10 board model and BIOS version (NVMe boot).
-- NVMe model and size; whether a second NVMe for a mirror is planned.
+- A second NVMe to mirror the fast pool.
 - Which other home workloads go on this box (sets the quotas).
-- Confirm the target is Ubuntu 26.04 LTS.
-- Repo visibility: public. No hostnames, IPs, tokens or site names in Git;
-  instance values on the host (ADR 0011), secrets SOPS-encrypted.
-- HTTPS on the LAN Gateway: cert-manager with an internal CA (follow-up).
-- Off-site backup (restic to a target you own): optional module, later.
-- Docker-dependent tests are "verified in CI only" until a daemon is available
-  to the build environment.
+- Proxmox: accept or reject ADR 0025, and where the server VM can run.

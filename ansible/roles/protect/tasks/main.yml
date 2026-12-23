@@ -42,6 +42,9 @@
       deployed_at: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
   when: not ansible_check_mode
 
+- name: Set aside backups of an earlier system
+  ansible.builtin.include_tasks: previous.yml
+
 # ------------------------------------------------------------ fast -> bulk replication
 - name: Install the replication service and timer
   ansible.builtin.copy:
@@ -96,6 +99,8 @@
         [Service]
         Type=oneshot
         UMask=0077
+        # Which claim owns which dataset; needed to put data back after a rebuild.
+        ExecStartPre=-/usr/local/sbin/homelab-volumes map
         ExecStart=/usr/bin/rsync -aR --delete --ignore-missing-args {{ protect_host_paths | join(' ') }} {{ protect_host_backup_dir }}/
         ExecStartPost=/usr/bin/touch {{ protect_stamp_dir }}/host-backup.ok
     - name: homelab-host-backup.timer
@@ -164,9 +169,38 @@
             ExecStartPre=-/bin/cp {{ protect_stamp_dir }}/deployed.json /{{ homelab_pool_bulk }}/backups/MANIFEST.json
             # Create the repository on first use.
             ExecStartPre=/bin/sh -c 'restic cat config >/dev/null 2>&1 || restic init'
-            ExecStart=/usr/bin/restic backup --one-file-system --tag homelab {{ homelab_offsite_paths | join(' ') }}
-            ExecStartPost=/usr/bin/restic forget --prune --tag homelab {{ homelab_offsite_keep }}
+            {% if homelab_offsite_volumes | bool %}
+            # App volumes, read-only from their newest snapshot (/run/homelab-volumes).
+            Environment="HOMELAB_SKIP_NAMESPACES={{ homelab_offsite_skip_namespaces | join(' ') }}"
+            ExecStartPre=/usr/local/sbin/homelab-volumes mount {{ homelab_pool_fast }}/k8s {{ homelab_pool_bulk }}/k8s
+            ExecStopPost=/usr/local/sbin/homelab-volumes umount
+            {% endif %}
+            # Not --one-file-system: backups/etcd and backups/host are datasets of their own.
+            ExecStart=/usr/bin/restic backup --tag homelab {{ (homelab_offsite_paths + (['/run/homelab-volumes'] if homelab_offsite_volumes | bool else [])) | join(' ') }}
             ExecStartPost=/usr/bin/touch {{ protect_stamp_dir }}/offsite.ok
+        # Separate from the backup, so a target that refuses deletes cannot make backups fail.
+        - name: homelab-offsite-prune.service
+          content: |
+            [Unit]
+            Description=Remove old off-site snapshots
+            OnFailure=homelab-notify@%n.service
+
+            [Service]
+            Type=oneshot
+            EnvironmentFile={{ homelab_state_dir }}/secrets/offsite.env
+            Nice=10
+            ExecStart=/usr/bin/restic forget --prune --retry-lock 6h --group-by host,tags --tag homelab {{ homelab_offsite_keep }}
+        - name: homelab-offsite-prune.timer
+          content: |
+            [Unit]
+            Description=Weekly removal of old off-site snapshots
+
+            [Timer]
+            OnCalendar=Sat *-*-* 09:00
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
         - name: homelab-offsite.timer
           content: |
             [Unit]
@@ -201,6 +235,9 @@
 
             [Install]
             WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.name not in protect_units_off
       notify: Reload systemd
 
 # ------------------------------------------------------------ failure alerts on existing units
@@ -252,6 +289,8 @@
       HB_STAMPS="{{ protect_hb_stamps | join(' ') }}"
       HB_ETCD_DIR={{ protect_etcd_dir }}
       HB_ETCD_MIN={{ homelab_freshness_etcd_min }}
+      HB_POOL_MAX={{ homelab_pool_full_percent }}
+      HB_SINK={{ 1 if homelab_telemetry_enabled | bool else 0 }}
       HB_COMMIT={{ protect_commit.stdout | default('unknown') }}
     owner: root
     group: root
@@ -286,6 +325,37 @@
         [Install]
         WantedBy=timers.target
   when: homelab_heartbeat_url | length > 0
+  notify: Reload systemd
+
+# The same checks to ntfy, for problems no failing unit reports (a full pool, the sink down).
+- name: Install the self-check service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-selfcheck.service
+      content: |
+        [Unit]
+        Description=Send a notification when the health checks change
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-heartbeat --notify
+    - name: homelab-selfcheck.timer
+      content: |
+        [Unit]
+        Description=Health checks to ntfy
+
+        [Timer]
+        OnBootSec=15min
+        OnUnitActiveSec=15min
+
+        [Install]
+        WantedBy=timers.target
+  when: homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0
   notify: Reload systemd
 
 # ------------------------------------------------------------ git mirrors (ADR 0016)
@@ -420,6 +490,37 @@
   when: homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0
   notify: Restart zed
 
+# ------------------------------------------------------------ features that were turned off
+- name: Find units of features that are off
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+  loop: "{{ protect_units_off }}"
+  register: protect_leftover
+
+- name: Stop and disable them
+  ansible.builtin.systemd:
+    name: "{{ item.item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ protect_leftover.results | selectattr('stat.exists') | selectattr('item', 'search', '[.]timer$') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Remove their unit files
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop: "{{ protect_units_off }}"
+  notify: Reload systemd
+
+- name: Remove their stored credentials
+  ansible.builtin.file:
+    path: "{{ homelab_state_dir }}/secrets/{{ item }}"
+    state: absent
+  loop: >-
+    {{ ([] if homelab_heartbeat_url | length > 0 else ['heartbeat.env'])
+       + ([] if homelab_offsite_enabled | bool else ['offsite.env']) }}
+
 - name: Apply unit changes
   ansible.builtin.meta: flush_handlers
 
@@ -432,7 +533,9 @@
     {{ ['homelab-replicate.timer', 'homelab-host-backup.timer', 'homelab-git-mirror.timer',
         'homelab-drift.timer', 'homelab-restore-drill.timer']
        + (['homelab-heartbeat.timer'] if homelab_heartbeat_url | length > 0 else [])
-       + (['homelab-offsite.timer', 'homelab-offsite-check.timer'] if homelab_offsite_enabled | bool else []) }}
+       + (['homelab-selfcheck.timer'] if homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0 else [])
+       + (['homelab-offsite.timer', 'homelab-offsite-check.timer'] if homelab_offsite_enabled | bool else [])
+       + (['homelab-offsite-prune.timer'] if homelab_offsite_enabled | bool and homelab_offsite_prune | bool else []) }}
 
 # Run once now so the stamps exist before the first heartbeat.
 - name: Take the first replication and host-config backup now

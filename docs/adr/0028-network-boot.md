@@ -1,4 +1,4 @@
-# 0026: opt-in network boot for other machines
+# 0028: opt-in network boot for other machines
 
 Status: proposed
 

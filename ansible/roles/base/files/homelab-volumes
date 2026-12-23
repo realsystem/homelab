@@ -1,0 +1,46 @@
+#!/bin/sh
+# Gives the off-site backup a consistent, read-only view of every app volume.
+#   homelab-volumes map                  record which claim owns which dataset (volumes.txt)
+#   homelab-volumes mount <parent>...    mount the newest sanoid snapshot of each volume below
+#                                        the given datasets at /run/homelab-volumes/<pool>/<volume>
+#   homelab-volumes umount               undo that
+# HOMELAB_SKIP_NAMESPACES: space-separated namespaces to leave out (caches, test volumes).
+set -eu
+map=/var/lib/homelab/volumes.txt
+root=/run/homelab-volumes
+
+case "${1:-}" in
+  map)
+    /usr/local/bin/k3s kubectl get pv --no-headers -o custom-columns=VOLUME:.spec.csi.volumeHandle,NAMESPACE:.spec.claimRef.namespace,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName \
+      > "$map.new"
+    # Keep the last good map when the cluster has nothing to say.
+    if [ -s "$map.new" ]; then mv "$map.new" "$map"; else rm -f "$map.new"; fi
+    ;;
+  mount)
+    shift
+    "$0" umount
+    "$0" map || echo "could not refresh $map; using the previous one" >&2
+    mkdir -p "$root"
+    chmod 0700 "$root"
+    for parent in "$@"; do
+      for ds in $(zfs list -H -o name -t filesystem -r -d 1 "$parent"); do
+        [ "$ds" != "$parent" ] || continue
+        vol="${ds##*/}"
+        ns="$(awk -v v="$vol" '$1 == v { print $2; exit }' "$map" 2>/dev/null || true)"
+        case " ${HOMELAB_SKIP_NAMESPACES:-} " in *" ${ns:-?} "*) continue ;; esac
+        # Only sanoid's snapshots: syncoid deletes its own while it runs.
+        snap="$(zfs list -H -t snapshot -o name -S creation -d 1 "$ds" | grep '@autosnap_' | head -n 1 || true)"
+        if [ -z "$snap" ]; then echo "no snapshot yet, skipped: $ds" >&2; continue; fi
+        dir="$root/${ds%%/*}/$vol"
+        mkdir -p "$dir"
+        mount -t zfs -o ro "$snap" "$dir"
+      done
+    done
+    ;;
+  umount)
+    [ -d "$root" ] || exit 0
+    awk -v r="$root/" 'index($2, r) == 1 { print $2 }' /proc/mounts | while read -r d; do umount "$d"; done
+    find "$root" -depth -type d -empty -delete
+    ;;
+  *) echo "usage: $0 map | mount <dataset>... | umount" >&2; exit 2 ;;
+esac

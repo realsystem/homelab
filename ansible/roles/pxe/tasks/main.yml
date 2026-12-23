@@ -1,5 +1,5 @@
 ---
-# Network boot for other machines (ADR 0026). Off by default; the firewall ports are
+# Network boot for other machines (ADR 0028). Off by default; the firewall ports are
 # opened by the network role only while homelab_pxe_enabled is true.
 - name: Set up network boot
   ansible.builtin.include_tasks: enabled.yml

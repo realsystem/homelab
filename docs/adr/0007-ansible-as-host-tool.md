@@ -1,6 +1,6 @@
 # 0007: Ansible for host and bootstrap, one POSIX shim, no custom tools
 
-Status: proposed
+Status: accepted
 
 ## Context
 After a manual Ubuntu install, one command must produce the whole platform. The

@@ -1,13 +1,13 @@
 # Automation design
 
-Status: draft v1. Goal: after a manual Ubuntu install, **one command** takes the
+Status: implemented and deployed on the server; section 12 lists what is verified and how. Goal: after a manual Ubuntu install, **one command** takes the
 box from a blank OS to the full platform in [DESIGN.md](DESIGN.md), with no
 questions asked mid-run.
 
 ## 1. Principles
 
-1. Use ready-made tools. No custom Python tools. Shell is limited to a single
-   tiny shim (section 3).
+1. Use ready-made tools. No custom Python tools on the host. Shell is limited to the `deploy`
+   shim (section 3) and a few small utilities (section 11).
 2. Everything is declarative and idempotent: re-running `deploy` is always safe
    and converges to the same state.
 3. Fail early. All inputs and safety checks run in a preflight stage that
@@ -25,19 +25,18 @@ questions asked mid-run.
 | Disk partitioning | `community.general.parted` | uses the free space left on the NVMe |
 | k3s install, upgrade | `k3s-io/k3s-ansible` collection (`k3s.orchestration`) | single-node supported; we add a config template |
 | In-cluster objects during bootstrap | `kubernetes.core` (`k8s`, `helm`, `k8s_info`) | waits for readiness without shell |
-| Cluster GitOps | Flux | installed by Ansible via its Helm chart, then self-managing |
-| Secrets in Git | SOPS + age | key generated on the host (section 5) |
+| Cluster GitOps | Flux | installed by Ansible from the pinned release manifest |
+| Secrets in Git | SOPS + age | key generated on another machine (section 5) |
 | Snapshots and replication | `sanoid` / `syncoid` (apt) | config templated by Ansible |
 | Disk health | `smartmontools` (smartd), ZED | alerts routed to the alerting module |
 | Firewall | nftables (apt, templated) | own table, does not fight kube-proxy |
 | Tailnet on host | official Tailscale apt repo | auth key from input |
 | OS patching | `unattended-upgrades` with a reboot window | brief reboots are safe, sites buffer |
-| TSDB backup | `vmbackup` / `vmrestore` CronJobs | official images |
+| TSDB backup | ZFS snapshots, hourly replica | `vmbackup` is not used |
 
 ## 3. The entry point
 
-`./deploy` is the only shell script in the repo: a POSIX shim of roughly 15
-lines. It exists because Ansible has to be installed before it can run.
+`./deploy` is a short POSIX shim. It exists because Ansible has to be installed before it can run.
 
 ```
 ./deploy              # = ./deploy site
@@ -48,9 +47,7 @@ What the shim does, in order:
 1. Refuse to run unless root, and say how to pass credentials
    (`sudo VAR=value ./deploy`).
 2. Install `git` and `ansible-core` from apt if missing.
-3. `ansible-galaxy collection install -r ansible/requirements.yml` (versions
-   pinned).
-4. `ansible-playbook ansible/playbooks/<verb>.yml`, logging to
+3. `ansible-playbook ansible/playbooks/<verb>.yml`, logging to
    `/var/log/homelab/deploy.log`. `ansible.cfg` lives at the repo root so
    linters and CI find it.
 
@@ -76,7 +73,7 @@ a role with its own tag, so `--tags storage` re-runs only that stage.
 | 5 | gitops | install Flux, load your age key into it, publish `homelab-vars`, apply the `GitRepository` and `Kustomization` for `clusters/home` |
 | 6 | converge | Ansible waits until Flux reports every layer Ready: storage, storage-classes, metallb, gateway, lan, exposure, then the enabled modules |
 | 7 | protect | replication `fast` -> `bulk`, daily host-config backup, heartbeat to another device, ZFS events to ntfy (systemd units) |
-| 8 | pxe | off by default; network boot for other machines (ADR 0026) |
+| 8 | pxe | off by default; network boot for other machines (ADR 0028) |
 | 9 | verify | assertions in section 7, then print a summary: what is up, keys, the manual follow-ups |
 
 Stage 6 is where Flux does the work; Ansible only waits and asserts.
@@ -153,8 +150,8 @@ Pure assertions, no shell:
   tailnet. Unexpected listeners are reported, and fail the run only when
   `verify_strict_listeners` is true.
 - Flux Kustomizations all Ready.
-- Deferred until the telemetry module exists: tailnet endpoint reachable and an
-  unauthenticated write to vmauth rejected.
+- With telemetry on: the sink, alerting and Grafana deployments are Available. The rejection of
+  unauthenticated writes is checked in the lab, not on the host.
 
 ## 8. Day-2 operations
 
@@ -165,7 +162,8 @@ Pure assertions, no shell:
 | Upgrade k3s | bump pinned version, `./deploy upgrade` |
 | OS patches | unattended-upgrades; reboot inside the configured window |
 | Chart and image updates | Renovate PRs against pinned versions (Flux, Helm, Ansible collections), Dependabot for GitHub Actions |
-| Backup, restore, migrate | `./deploy backup`, `restore`, `migrate-host` |
+| Backup | automatic (timers); check with `./deploy restore-drill` |
+| Restore, move to new hardware | by hand: RUNBOOKS.md |
 
 ## 9. Installing Ubuntu (the manual part)
 
@@ -193,14 +191,19 @@ The installer supports autoinstall; not needed for the first deploy.
 
 | Layer | Tool | Where it runs |
 |---|---|---|
-| Ansible quality | `ansible-lint`, `yamllint`, `--syntax-check`, check mode | CI |
-| Manifests | `kustomize build`, `kubeconform`, `flux-local` (renders and tests Flux repos), `kube-linter` | CI |
-| Alert rules | `vmalert-tool unittest` for STALE_AFTER and EXPECTED_OFFLINE cases | CI, no cluster needed |
-| Cluster behaviour | Chainsaw (declarative k8s e2e) on k3d: backfill, outage/replay, backup/restore | CI |
-| HTTP auth and ingest checks | Hurl (declarative HTTP assertions) | CI, called by Chainsaw |
-| Secrets and policy | gitleaks, plus a guard that fails on plaintext Secrets or dev defaults | CI |
-| Specific-string grep guard | CI grep in the workflow YAML (no script) | CI |
-| Host layer end-to-end | throwaway Ubuntu 26.04 VM with loopback-file disks, if the CI runner exposes KVM | CI (optional), always on the real box at first deploy |
+| Ansible quality | `ansible-lint`, `yamllint`, `--syntax-check` | CI `lint` |
+| Shell | `shellcheck` | CI `lint` |
+| Proxmox layer | `proxmox/tests/run.sh` with a stub `qm` | CI `lint` |
+| Manifests | `kubectl kustomize`, `flux envsubst`, `kubeconform` | CI `manifests` |
+| Alert rules | `vmalert-tool unittest` | CI `manifests` |
+| Cluster behaviour | `lab/lab.sh`: k3s and Flux in Docker | CI `e2e` |
+| Ingest contract, outage and replay | Hurl and vmagent | CI `conformance` |
+| Docs | link check; ADR index and sections | CI `docs` |
+| Secrets and specifics | gitleaks, Autonomy's secret scan, SOPS check | CI `secrets` |
+| Host layer end to end | not automated: the real server; a VM job is planned (section 12) | |
+
+ADR 0009 also planned `flux-local`, `kube-linter` and Chainsaw on k3d; the lab and `kubeconform` cover
+that ground, so they were not added.
 
 ZFS, NVMe and the real firewall cannot be proven in containers. The host layer
 is therefore verified on the real machine first, and in a VM in CI later.
@@ -210,12 +213,14 @@ available to the build environment.
 ## 11. What stays hand-written
 
 Only these, each small:
-- the `deploy` POSIX shim (about 15 lines);
-- Jinja templates for k3s config, nftables, sanoid, smartd;
-- Kubernetes and Flux YAML, Ansible YAML.
+- the `deploy` shim;
+- host utilities in `ansible/roles/base/files` (notifications, heartbeat, SMART hook);
+- `lab/lab.sh` and the test runners;
+- the scripts around `qm` in `proxmox/` (ADR 0025), with one Python inventory reader;
+- Jinja templates, Kubernetes, Flux and Ansible YAML.
 
-No custom Python. If a ready-made tool turns out not to exist for a job, a
-utility is added only with an ADR saying why.
+If a ready-made tool turns out not to exist for a job, a utility is added only with an ADR
+saying why.
 
 ## 12. Implementation status
 
@@ -223,19 +228,21 @@ utility is added only with an ADR saying why.
 |---|---|
 | `deploy` shim, `ansible.cfg`, vendored collections (no Galaxy at deploy time) | shellcheck clean; CI checks vendored versions and checksums |
 | Roles: preflight, base, power, storage, network, cluster, gitops, protect, pxe, verify | ansible-lint (production profile), yamllint, `--syntax-check` pass |
-| Playbooks: site, check, status, upgrade (with rollback), drift (check mode), restore-drill | syntax-checked; drift and drill run on the host only |
+| Playbooks: site, check, status, upgrade (with rollback), drift (check mode), restore-drill | syntax-checked; drift and drill run on the host only; the drill has not been run there |
 | Disk planning, age key, production guard, firewall for all modes | exercised against simulated inputs; `nft -c` passes |
 | Notifier and heartbeat utilities | notifier tested against a local listener; heartbeat logic reviewed, runs on the host only |
 | systemd units (backups, heartbeat, mirror, drift, drill, notify) | rendered; `systemd-analyze verify` passes |
 | Flux layers (all variants) and components | rendered and schema-validated in CI |
 | **Lab / e2e (`lab/lab.sh`, Autonomy lab contract)**: k3s + Flux in Docker from the working tree; HTTPS via the Gateway and internal CA, redirect, fixed Gateway IP, WireGuard pool, ingress and egress network policy, registry cache pull-through, priority classes | CI job `e2e` |
 | **Telemetry ingest contract** (auth, line protocol, 12 h backfill, out of order, outage replay with a disk queue) | CI job `conformance` against VictoriaMetrics + vmauth |
-| ZFS, partitioning, k3s on the host, Tailscale, WireGuard, NUT, watchdog, IPMI, syncoid, restic, signed tags, upgrade rollback | **not run**: need the real machine |
-| Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; the host path is not run yet |
-| Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; not run on the server |
+| ZFS pools, k3s, Flux layers, LAN Gateway and the telemetry sink with alerts, on the server | deployed and running (README; fixes from the first real deploy are in #6) |
+| Upgrade with rollback, restore drill, a rebuild, off-site backup, UPS, hardware watchdog, external heartbeat, signed tags | **not run on hardware** |
+| Proxmox layer (`proxmox/`) | offline tests with a stub `qm`; **not run on Proxmox** |
+| Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; deployed on the server |
+| Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; deployed on the server |
 | Grafana (provisioned datasource and "Source health" dashboard, Gateway route) | manifests validated in CI; lab `verify` checks health, the datasource, the dashboard, login required, and the Gateway route; not run on the server |
 | Network boot (pxe role) | CI job `pxe` renders the role's dnsmasq, nginx, menu and firewall files and boots QEMU machines from them (BIOS and UEFI) with a stand-in ISO; **not run**: the role's tasks on a host, the ISO download, the real Ubuntu installer, physical network cards |
-| Telemetry: backups, MQTT, client templates | not implemented yet |
+| Telemetry: MQTT, client templates | not implemented yet |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
 cloud image under QEMU/KVM with four extra virtual disks and runs `./deploy` against it.
@@ -243,12 +250,6 @@ Blocked on: a runner with KVM and time budget (about 30 min per run).
 
 ## 13. Open items
 
-- Confirm `ansible-core` from the Ubuntu 26.04 archive is recent enough for
-  `community.general` 11.x; if not, install it from the Ansible PPA or `pipx`
-  with a pinned version (the shim would use whichever works).
-- Confirm the Subiquity click path for leaving NVMe space unpartitioned.
-- Confirm exact k3s-io collection variable names for single-node mode when
-  implementing.
-- Decide Renovate hosting (GitHub app vs self-hosted).
-- Tailscale: confirm the ACL and tag the operator needs; document in the
-  runbook.
+- The host-layer VM test above.
+- Decide Renovate hosting (GitHub app or self-hosted).
+- Tailscale: confirm the ACL and tag the operator needs; document in the runbook.

@@ -1,4 +1,4 @@
-# Contract: telemetry ingest (v0.1)
+# Contract: telemetry ingest (v0.2)
 
 **Status:** draft · 2026-12-09 · Source requirements: [requirements/telemetry-ingest.md](../requirements/telemetry-ingest.md)
 
@@ -20,6 +20,7 @@ decision, **[A]** assumption not yet verified.
 | TI-003 | One token per site, so a site can be revoked alone. Tokens are secrets (`secret://` references or SOPS files), never in Git in plaintext | [D] |
 | TI-004 | The ingest URL is reachable only on the private path (`homelab_exposure`: tailnet or WireGuard), never on a public interface | host `verify` role, lab `verify` [V] |
 | TI-005 | A valid token reaches only the ingest and read paths above. Admin paths (delete, snapshot, TSDB status) are not routed, and the proxy's own metrics, flags and pprof endpoints need an admin key | lab `verify` (route check) [V] |
+| TI-007 | A token is bound to its site: whatever the client sends, writes are stored with that `site` label and reads return only that site. Exception: sites the operator lists as unrestricted (a hub that forwards for others) | lab `verify` (isolation check) [V] |
 | TI-006 | Accepted data survives a restart of the store | lab `verify` (restart check) [V] |
 
 ## 2. Protocols
@@ -34,7 +35,7 @@ decision, **[A]** assumption not yet verified.
 
 | Id | Clause | Proven by |
 |---|---|---|
-| TI-020 | Every series carries `site`, `node` and `source`. Values are lowercase `[a-z0-9-]`, set by the client from its own configuration | client templates [D] |
+| TI-020 | Every series carries `site`, `node` and `source`. Values are lowercase `[a-z0-9-]`, set by the client from its own configuration; the sink overwrites `site` (TI-007) | client templates [D] |
 | TI-021 | No high-cardinality labels (timestamps, request ids, free text). Budget: under 10,000 active series per site | sizing notes [D] |
 
 ## 4. Time and backfill
@@ -60,6 +61,9 @@ decision, **[A]** assumption not yet verified.
 - Clients follow the same label contract as Autonomy cells (`site` = cell's site, `node` = node id).
 
 ## Versioning
+
+- v0.2 (2026-12-22): TI-007 added. A client that wrote several sites through one token must be
+  listed in `homelab_telemetry_unrestricted_sites`.
 
 Changes that would make a passing sink fail are a new major version; record them in this
 file with the date.

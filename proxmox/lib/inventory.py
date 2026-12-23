@@ -28,6 +28,8 @@ def validate(inv):
         if not cluster.get(key):
             errors.append(f"cluster.{key} is required")
     seen_ids, seen_hosts, seen_ips = {cluster.get("template_vmid")}, set(), set()
+    seen_disks = set()
+    examples_ok = os.environ.get("ALLOW_DOC_ADDRESSES")
     for vm in vms:
         name = vm.get("host", "?")
         errors += [f"{name}: {k} is required" for k in REQUIRED if vm.get(k) in (None, "")]
@@ -54,7 +56,7 @@ def validate(inv):
             if iface.ip in seen_ips:
                 errors.append(f"{name}: duplicate address {iface.ip}")
             seen_ips.add(iface.ip)
-            if not os.environ.get("ALLOW_DOC_ADDRESSES") and any(iface.ip in n for n in DOC_NETS):
+            if not examples_ok and any(iface.ip in n for n in DOC_NETS):
                 errors.append(f"{name}: {key} is still an example address")
         for disk in vm.get("extra_disks") or []:
             if not re.fullmatch(r"[A-Za-z0-9-]{1,20}", str(disk.get("serial", ""))) or not disk.get("size_gib"):
@@ -62,11 +64,24 @@ def validate(inv):
         for path in vm.get("disk_passthrough") or []:
             if not path.startswith("/dev/disk/by-id/"):
                 errors.append(f"{name}: disk_passthrough must use /dev/disk/by-id/")
+            if "EXAMPLE" in path and not examples_ok:
+                errors.append(f"{name}: {path} is still an example disk")
+        # One physical disk or controller attached twice is a corrupted pool.
+        for item in (vm.get("disk_passthrough") or []) + [
+                f"{vm.get('proxmox_node')}:{p}" for p in vm.get("hostpci") or []]:
+            if item in seen_disks:
+                errors.append(f"{name}: {item} is listed twice")
+            seen_disks.add(item)
+        serials = [d.get("serial") for d in vm.get("extra_disks") or []]
+        if len(serials) != len(set(serials)):
+            errors.append(f"{name}: extra_disks serials must differ")
     servers = [v for v in vms if v.get("role") == "server"]
     if len(servers) != 1:
         errors.append("exactly one server: ADR 0001 (two etcd members lower availability)")
     elif sum(d.get("purpose") == "fast" for d in servers[0].get("extra_disks") or []) != 1:
         errors.append("the server needs exactly one extra disk with purpose: fast")
+    if len(servers) == 1 and not (servers[0].get("hostpci") or servers[0].get("disk_passthrough")):
+        errors.append("the server needs the bulk pool's disks: set hostpci (their controller) or disk_passthrough")
     return errors
 
 
@@ -90,6 +105,8 @@ def shell_vars(inv, host):
     for key in ("template_vmid", "vm_storage", "snippet_storage", "mgmt_bridge", "storage_bridge",
                 "storage_mtu", "gateway", "searchdomain", "admin_user", "ssh_public_key_file", "image_url"):
         out[f"C_{key.upper()}"] = cluster.get(key) or ""
+    # A node may keep VM disks on a storage of its own (for example an SSD).
+    out["C_VM_STORAGE"] = inv["proxmox_nodes"][vm["proxmox_node"]].get("vm_storage") or cluster["vm_storage"]
     out["C_NAMESERVERS"] = " ".join(cluster.get("nameservers") or [])
     return "\n".join(f"{k}={shlex.quote(str(v))}" for k, v in out.items())
 

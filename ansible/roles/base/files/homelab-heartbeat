@@ -2,9 +2,11 @@
 # Heartbeat to the off-site monitor, in edge_server's sender protocol (ops/heartbeat):
 #   Uptime Kuma push URL (contains /api/push/): <url>?status=up|down&msg=<one-line summary>
 #   any other URL (healthchecks...): called only while healthy, so silence is the alert.
-# Down means: the cluster API is not ready, a pool is unhealthy, or a backup is stale.
+# Down means: the cluster API is not ready, a pool is unhealthy or nearly full, the telemetry
+# sink is not serving, or a backup is stale.
 # Settings: HEARTBEAT_URL (secret, from the unit's EnvironmentFile) and the non-secret
 # /etc/homelab/heartbeat.conf written by Ansible. --dry-run prints instead of sending.
+# --notify sends the same checks to ntfy instead, only when the result changed.
 set -u
 # shellcheck source=/dev/null
 . /etc/homelab/heartbeat.conf
@@ -15,6 +17,13 @@ add() { problems="${problems:+$problems; }$1"; }
 /usr/local/bin/k3s kubectl get --raw=/readyz >/dev/null 2>&1 || add "kubernetes API not ready"
 zpool status -x 2>/dev/null | grep -qx "all pools are healthy" \
   || add "zfs: $(zpool list -H -o name,health 2>/dev/null | tr '\t\n' '  ')"
+for p in $(zpool list -H -o name,cap 2>/dev/null | tr '\t' ':' | tr -d '%'); do
+  [ "${p##*:}" -lt "${HB_POOL_MAX:-101}" ] || add "pool ${p%%:*} above ${HB_POOL_MAX}% full"
+done
+if [ "${HB_SINK:-0}" = 1 ]; then
+  /usr/local/bin/k3s kubectl -n telemetry wait deploy/victoria-metrics deploy/vmauth \
+    --for=condition=Available --timeout=10s >/dev/null 2>&1 || add "telemetry sink not available"
+fi
 for s in $HB_STAMPS; do
   f="${s%%:*}"; m="${s##*:}"
   [ -n "$(find "$HB_STAMP_DIR/$f" -mmin "-$m" 2>/dev/null)" ] || add "${f%.ok} backup stale"
@@ -30,6 +39,15 @@ if [ -z "$problems" ]; then
 else
   status=down
   msg="$problems"
+fi
+
+if [ "${1:-}" = "--notify" ]; then
+  last="$HB_STAMP_DIR/selfcheck.last"
+  [ "$problems" != "$(cat "$last" 2>/dev/null)" ] || exit 0
+  HOMELAB_NTFY_TITLE="$(hostname): self-check $status" \
+    /usr/local/sbin/homelab-ntfy "${problems:-All checks pass again.}" || exit 1
+  printf '%s' "$problems" > "$last"
+  exit 0
 fi
 
 url="${HEARTBEAT_URL:-}"

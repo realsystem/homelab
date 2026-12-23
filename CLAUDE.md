@@ -1,12 +1,13 @@
 # homelab
 
 Software for a single-node bare-metal k3s home lab on Ubuntu 26.04: Ansible host layer, Flux
-platform layers, and (next) a telemetry ingest module. This host is Autonomy's home-hub cell
+platform layers with a telemetry ingest sink, and an optional layer to run it in a Proxmox VM. This host is Autonomy's home-hub cell
 (ADR 0020; `realsystem/autonomy` ADR-019). Overview: README.md, docs/DESIGN.md.
 
 ## Commands
 - Lint (CI `lint`): `yamllint .`, `ansible-lint`, `for p in ansible/playbooks/*.yml; do ansible-playbook --syntax-check "$p"; done`,
-  `shellcheck deploy lab/lab.sh ansible/roles/base/files/*`. ansible.cfg at the root points at the vendored collections.
+  `shellcheck -x` on the files the CI `lint` job lists, `proxmox/tests/run.sh`. CI has shellcheck
+  0.9; newer versions flag other things. ansible.cfg at the root points at the vendored collections.
 - Lab (needs Docker; CI `e2e`): `lab/lab.sh up`, `lab/lab.sh verify`, `status`, `logs [k3s|flux|<app>]`, `down`, `reset`.
   Cannot run in a cloud session without Docker; CI runs it.
 - Conformance (CI `conformance`): see `tests/conformance/README.md` (Hurl against any endpoint).
@@ -20,7 +21,9 @@ platform layers, and (next) a telemetry ingest module. This host is Autonomy's h
 - `clusters/home/platform.yaml`: Flux layers; `${HOMELAB_*}` from the `homelab-vars` ConfigMap pick each layer's variant.
 - `platform/<layer>/<variant>/`: layer contents; `platform/components/`: kustomize components apps include.
 - `tests/e2e/`: lab fixtures (OCI source, no ZFS); `tests/conformance/`: ingest contract tests.
-- `docs/`: DESIGN, AUTOMATION, CONFIG, RUNBOOKS, HARDWARE, REQUIREMENTS, contracts/, adr/.
+- `proxmox/`: scripts and playbooks that build VMs on Proxmox VE and run `./deploy` inside (ADR 0025,
+  proposed; never run on real Proxmox). Docs in `docs/proxmox/`. `proxmox/patches/` is not applied.
+- `docs/`: DESIGN, AUTOMATION, CONFIG, RUNBOOKS, HARDWARE, REQUIREMENTS, contracts/, adr/, proxmox/.
 
 ## Conventions
 - Branch + PR to `main`, squash-merge after green CI, subjects `feat:`, `fix:`, `docs:`, `ci:`, `lab:`.
@@ -30,7 +33,7 @@ platform layers, and (next) a telemetry ingest module. This host is Autonomy's h
   evidence tags [V] [R] [D] [A] [Q].
 - No hostnames, host IPs, site names or hardware names in `ansible/roles`, `ansible/playbooks`, `platform`
   (gitleaks rules). Instance values live in `/etc/homelab/instance.yml` on the host.
-- Small shell utilities only where no ready tool exists (`homelab-ntfy`, `homelab-heartbeat`, `lab/lab.sh`).
+- Small shell utilities only where no ready tool exists (`homelab-ntfy`, `homelab-heartbeat`, `lab/lab.sh`, `proxmox/`).
 
 ## Gotchas
 - Vendored collections: after bumping `ansible/requirements.yml`, refresh with

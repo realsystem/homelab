@@ -10,12 +10,12 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 
 | Id | Requirement | P | Proven by | Ev. |
 |---|---|---|---|---|
-| HL-001 | One command takes a fresh Ubuntu install to the full platform, with no questions mid-run | M | `./deploy` (hardware run pending) | [A] |
+| HL-001 | One command takes a fresh Ubuntu install to the full platform, with no questions mid-run | M | `./deploy`: run on the server; a rebuild from blank has not been repeated | [A] |
 | HL-002 | Re-running the deploy changes nothing on a converged host | M | `homelab-drift` nightly `--check` | [V] |
 | HL-003 | The deploy never needs Ansible Galaxy; collections are vendored and match their published checksums | M | CI `lint`: vendored-collections step | [V] |
 | HL-004 | Disks holding data are never erased without explicit consent | M | preflight disk checks (simulated) | [V] |
-| HL-005 | Nothing outside the host firewall's allow list is reachable from the LAN | M | `nft -c` render checks; host verify (listeners) | [V] |
-| HL-006 | Private services are reachable only on the chosen private path (tailnet, WireGuard or none) | M | lab verify (private pool), firewall forward-chain guard | [V] |
+| HL-005 | Nothing outside the host firewall's allow list is reachable from the LAN | M | `nft -c` render checks; host verify (listeners; no NodePort on private Services) | [V] |
+| HL-006 | Private services are reachable only on the chosen private path (tailnet, WireGuard or none) | M | lab verify (private pool, no NodePort), firewall forward-chain guard | [V] |
 | HL-007 | LAN services are served over HTTPS from an internal CA, HTTP redirects | S | lab verify | [V] |
 | HL-008 | Namespaces using `tenant-baseline` refuse ingress from other namespaces | M | lab verify (network policy) | [V] |
 | HL-009 | Namespaces using `egress-allowlist` reach only DNS and themselves | M | lab verify (egress) | [V] |
@@ -36,12 +36,14 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 
 | Id | Requirement | P | Proven by | Ev. |
 |---|---|---|---|---|
-| HL-030 | Every store is backed up: fast pool replicated hourly, host config daily, etcd every 6 h, off-site daily (when configured) | M | timers; heartbeat freshness checks | [V] |
+| HL-030 | Every store is backed up: fast pool replicated hourly, host config daily, etcd every 6 h; all of these and every app volume off-site daily (when configured) | M | timers; heartbeat freshness checks; `tests/recovery`; off-site not yet run on hardware | [A] |
 | HL-031 | A backup that stops for any reason stops the heartbeat within its freshness limit | M | `homelab-heartbeat` stamp checks | [V] |
-| HL-032 | Restores are tested quarterly, automatically, with the result reported | M | `homelab-restore-drill.timer` | [V] |
+| HL-032 | Restores are tested quarterly, automatically, with the result reported; a missing, partial or old replica fails | M | `homelab-restore-drill.timer`; `tests/recovery` (CI) | [V] |
 | HL-033 | Total loss of the host is recovered on new hardware in under 4 h from off-site copies and owner-held keys | S | manual yearly drill (RUNBOOKS.md) | [A] |
 | HL-034 | Failed services, SMART warnings, ZFS events, UPS events and Flux errors reach the owner | M | OnFailure units, smartd, ZED, NUT, Flux Alert (lab: Flux Alert only) | [V] |
 | HL-035 | A hung kernel reboots itself; power returns the box to on | S | hardware watchdog, BMC policy (hardware run pending) | [A] |
+| HL-037 | Turning a feature off never deletes its data | M | CI manifests check; lab `verify` (telemetry off and on) | [V] |
+| HL-038 | A nearly full pool or a telemetry sink that is down is reported | S | `homelab-heartbeat` checks, `homelab-selfcheck.timer` (hardware run pending) | [A] |
 | HL-036 | k3s crash loops stop after the configured limit and alert | S | systemd start limits on k3s | [V] |
 
 ## Telemetry ingest
@@ -54,8 +56,9 @@ or the lab checks named there.
 |---|---|---|---|---|
 | HL-050 | The sink runs only when enabled, with one generated token per named site and no secret in Git | M | preflight site check; gitops role token files (mode 0600); gitleaks | [V] |
 | HL-051 | The sink answers only through the private exposure path chosen for the host | M | lab `verify` (private-pool address); host `verify` summary | [V] |
-| HL-052 | A source that stops reporting raises one alert to ntfy, not inside its offline window, and resolves when data returns | M | `tests/alerts` (CI); lab `verify` (stale source) | [V] |
+| HL-052 | A source that stops reporting raises one alert to ntfy, not inside its offline window, keeps it for `homelab_telemetry_watch_for`, and resolves when data returns | M | `tests/alerts` (CI); lab `verify` (stale source) | [V] |
 | HL-053 | Grafana shows the store through a provisioned datasource and dashboard, needs a login, and is served only on the LAN Gateway or inside the cluster | M | lab `verify` (Grafana check); CI manifests render | [V] |
+| HL-054 | A site's token reads and writes only that site's data | M | lab `verify` (isolation check) | [V] |
 
 ## Owner attention (Autonomy NFR-020)
 

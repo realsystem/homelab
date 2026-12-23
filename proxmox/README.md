@@ -31,6 +31,7 @@ cp proxmox/.env.example proxmox/.env && chmod 600 proxmox/.env
 cp proxmox/examples/inventory.example.yml proxmox/inventory.yml
 cp proxmox/examples/instance.vm.example.yml /secure/path/instance.yml  # merge your values
 
+# in inventory.yml: SSD-backed vm_storage and the bulk disks are required (docs/proxmox/HOST.md)
 python3 proxmox/lib/inventory.py validate
 proxmox/orchestrate.sh --dry-run            # print the Proxmox commands, touch nothing
 proxmox/orchestrate.sh template vms prep    # template, VMs, guest preparation

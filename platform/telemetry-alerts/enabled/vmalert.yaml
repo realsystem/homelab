@@ -24,6 +24,8 @@ spec:
             - -rule=/rules/rules.yml
             - -datasource.url=http://victoria-metrics:8428
             - -notifier.url=http://alertmanager:9093
+            # Stores the recorded "last seen" series the alerts read.
+            - -remoteWrite.url=http://victoria-metrics:8428
             - -configCheckInterval=30s
             - -evaluationInterval=1m
             - -httpListenAddr=:8880

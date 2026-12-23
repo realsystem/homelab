@@ -22,9 +22,8 @@
       changed_when: false
 
     - name: Take an etcd snapshot before the upgrade
-      ansible.builtin.command: >-
-        {{ upgrade_k3s }} etcd-snapshot save --name pre-upgrade-{{ upgrade_stamp }}
-        --dir /{{ homelab_pool_bulk }}/backups/etcd
+      # The directory comes from the k3s config; passing --dir as well is an error.
+      ansible.builtin.command: "{{ upgrade_k3s }} etcd-snapshot save --name pre-upgrade-{{ upgrade_stamp }}"
       changed_when: true
 
     - name: Snapshot the fast pool's volumes before the upgrade

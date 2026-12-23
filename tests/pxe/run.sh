@@ -1,5 +1,5 @@
 #!/bin/bash
-# Boots virtual machines from the pxe role's configuration (ADR 0026), in network namespaces:
+# Boots virtual machines from the pxe role's configuration (ADR 0028), in network namespaces:
 #   router: plain DHCP server, no boot information     srv: the role's dnsmasq, nginx, menu and firewall
 # For BIOS and UEFI it checks that an untouched menu falls through to the local disk (nothing is
 # installed), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.

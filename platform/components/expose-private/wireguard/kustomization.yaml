@@ -16,3 +16,5 @@ patches:
           metallb.io/address-pool: private
       spec:
         type: LoadBalancer
+        # A NodePort would open the Service on the LAN address, past the host firewall.
+        allocateLoadBalancerNodePorts: false

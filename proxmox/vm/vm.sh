@@ -21,10 +21,22 @@ need python3
 
 exists() { on_node qm status "$VM_ID" >/dev/null 2>&1; }
 config() { on_node qm config "$VM_ID" 2>/dev/null || true; }
+# attached PATTERN: whether a config line of this VM matches (extended regex).
+attached() { grep -qE "$1" <<<"$(config)"; }
+# next_slot KIND: the first free scsiN/hostpciN. Remembers what this run handed out, so a dry
+# run, where nothing is really attached, prints distinct slots too.
+taken=""
+next_slot() {
+  local n=0
+  if [ "$1" = scsi ]; then n=1; fi # scsi0 is the OS disk
+  while has_key "$1$n" || [[ "$taken" == *" $1$n "* ]]; do n=$((n + 1)); done
+  slot="$1$n" taken="$taken $1$n "
+}
 has_key() { grep -q "^$1:" <<<"$(config)"; }
 
 create() {
-  local cfg="" keyfile remote_key i entry size serial path
+  local cfg="" keyfile remote_key entry size serial path slot=""
+  taken=""
   if exists; then
     cfg="$(config)"
     grep -qx "name: $VM_HOST" <<<"$cfg" || die "VMID $VM_ID on $VM_NODE belongs to another VM"
@@ -66,21 +78,23 @@ create() {
     change_node qm disk resize "$VM_ID" scsi0 "${VM_OS_GIB}G"
   fi
 
-  i=1
+  # Found by serial or path, not by position: reordering or adding to the inventory must never
+  # attach the same physical disk twice. Nothing is detached here; do that by hand.
   for entry in $VM_EXTRA_DISKS; do
     size="${entry%%:*}" serial="${entry#*:}"
-    has_key "scsi$i" || change_node qm set "$VM_ID" "--scsi$i" \
-      "$C_VM_STORAGE:$size,serial=$serial,discard=on,iothread=1,ssd=1"
-    i=$((i + 1))
+    attached "^scsi[0-9]+:.*,serial=$serial(,|\$)" && continue
+    next_slot scsi
+    change_node qm set "$VM_ID" "--$slot" "$C_VM_STORAGE:$size,serial=$serial,discard=on,iothread=1,ssd=1"
   done
   for path in $VM_PASSTHROUGH; do
-    has_key "scsi$i" || change_node qm set "$VM_ID" "--scsi$i" "$path,backup=0"
-    i=$((i + 1))
+    attached "^scsi[0-9]+: ${path//./\\.}(,|\$)" && continue
+    next_slot scsi
+    change_node qm set "$VM_ID" "--$slot" "$path,backup=0"
   done
-  i=0
   for path in $VM_HOSTPCI; do
-    has_key "hostpci$i" || change_node qm set "$VM_ID" "--hostpci$i" "$path,pcie=1"
-    i=$((i + 1))
+    attached "^hostpci[0-9]+: ${path//./\\.}(,|\$)" && continue
+    next_slot hostpci
+    change_node qm set "$VM_ID" "--$slot" "$path,pcie=1"
   done
 
   # Pinning: never an HA resource (we do not add one); protect the stateful VM.

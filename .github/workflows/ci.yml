@@ -56,7 +56,9 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
+      - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
+        run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
         run: proxmox/tests/run.sh
 
@@ -102,6 +104,9 @@ jobs:
               wireguard) test "$(yq "$sel | .metadata.annotations[\"metallb.io/address-pool\"]" "/tmp/expose-$mode.yaml")" = "private" ;;
               none) test "$(yq "$sel | .spec.type" "/tmp/expose-$mode.yaml")" = "ClusterIP" ;;
             esac
+            if [ "$mode" != none ]; then
+              test "$(yq "$sel | .spec.allocateLoadBalancerNodePorts" "/tmp/expose-$mode.yaml")" = "false"
+            fi
             echo "$mode ok"
           done
           kubectl kustomize platform/telemetry-alerts/enabled > /tmp/telemetry-alerts.yaml
@@ -132,10 +137,14 @@ jobs:
             kubectl kustomize "platform/telemetry/$mode" > "/tmp/telemetry-$mode.yaml"
             bare=$(yq 'select(.kind != "Namespace" and .metadata.namespace == null) | .kind + "/" + .metadata.name' "/tmp/telemetry-$mode.yaml")
             [ -z "$bare" ] || { echo "$mode: objects without a namespace: $bare"; exit 1; }
+            # Turning the layer off must keep the data (ADR 0026).
+            kept='.metadata.annotations["kustomize.toolkit.fluxcd.io/prune"]'
+            loose=$(yq "select((.kind == \"Namespace\" or .kind == \"PersistentVolumeClaim\") and $kept != \"disabled\") | .kind + \"/\" + .metadata.name" "/tmp/telemetry-$mode.yaml")
+            [ -z "$loose" ] || { echo "$mode: Flux would delete data: $loose"; exit 1; }
             echo "$mode ok"
           done
 
-  # Network boot (ADR 0026): boots BIOS and UEFI virtual machines from the pxe role's configuration.
+  # Network boot (ADR 0028): boots BIOS and UEFI virtual machines from the pxe role's configuration.
   pxe:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -48,7 +48,7 @@ table inet homelab {
 		udp dport 546 accept
 {% if homelab_pxe_enabled | bool %}
 
-		# Network boot (ADR 0026): proxy DHCP, TFTP, boot files. Clients ask for DHCP before
+		# Network boot (ADR 0028): proxy DHCP, TFTP, boot files. Clients ask for DHCP before
 		# they have an address, so those rules match the interface only.
 		iifname "{{ homelab_pxe_interface }}" udp dport { 67, 69, 4011 } accept
 		iifname "{{ homelab_pxe_interface }}" tcp dport {{ homelab_pxe_http_port }} accept

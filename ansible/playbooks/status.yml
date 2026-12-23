@@ -1,5 +1,6 @@
 ---
-# Read-only health report: pools, node, Flux, storage classes, listeners.
+# Health report: pools, node, Flux, storage classes, listeners. Changes nothing except a
+# short-lived test namespace with one small volume per storage class.
 - name: Homelab status
   hosts: homelab
   gather_facts: true

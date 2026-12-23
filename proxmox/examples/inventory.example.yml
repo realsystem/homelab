@@ -22,7 +22,10 @@ cluster:
   nfs_share: ""                  # e.g. /tank/k8s-nfs
 
 proxmox_nodes:
-  pve1: {ssh: root@pve1.home.arpa}
+  # vm_storage (optional) overrides cluster.vm_storage on that node. The server VM's disks hold etcd
+  # and the fast pool: they must be on NVMe or SSD, never on an HDD (ADR 0002). On a node that boots
+  # from an HDD, add an SSD, make it a Proxmox storage and name it here.
+  pve1: {ssh: root@pve1.home.arpa, vm_storage: ssd-lvm}
 
 vms:
   - host: k3s-cp-1               # keep the old machine's hostname when migrating data
@@ -39,9 +42,15 @@ vms:
     os_disk_gib: 100
     startup: {order: 1, up: 60, down: 180}
     extra_disks:
-      - {purpose: fast, size_gib: 200, serial: hl-fast}  # >= used size of the old fast pool; must fit the NVMe
-    hostpci: []                  # e.g. ["0000:00:11.4"] after host/20-passthrough.sh
-    disk_passthrough: []         # fallback: /dev/disk/by-id/... entries (no SMART in guest)
+      - {purpose: fast, size_gib: 200, serial: hl-fast}  # >= used size of the old fast pool; must fit vm_storage
+    # The bulk pool's disks: one of these two is required. The deploy expects four by default
+    # (homelab_bulk_disk_count in instance.yml).
+    hostpci: []                  # their controller, e.g. ["0000:00:11.4"], after host/20-passthrough.sh
+    disk_passthrough:            # or the disks one by one (no SMART in the guest)
+      - /dev/disk/by-id/ata-EXAMPLE_1
+      - /dev/disk/by-id/ata-EXAMPLE_2
+      - /dev/disk/by-id/ata-EXAMPLE_3
+      - /dev/disk/by-id/ata-EXAMPLE_4
     import_pools: []             # [bulk] when bringing the existing pool into the VM
 
   # Optional worker. Needs patches/0001 (server firewall). No ZFS pools live here,

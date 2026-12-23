@@ -33,6 +33,11 @@
   delay: 6
   failed_when: preflight_ntp.stdout | trim != 'yes'
 
+- name: Check whether k3s is already installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: preflight_k3s_binary
+
 - name: Check outbound reachability
   ansible.builtin.uri:
     url: "{{ item }}"
@@ -40,7 +45,17 @@
     timeout: 20
     status_code: "{{ range(200, 500) | list }}"
   loop: "{{ preflight_reachability_urls }}"
+  register: preflight_reachable
   changed_when: false
+  # A new machine needs all of them. An installed one can be re-deployed without (ADR 0026).
+  ignore_errors: "{{ preflight_k3s_binary.stat.exists }}"
+
+- name: Report unreachable upstreams
+  ansible.builtin.debug:
+    msg: "Not reachable now, continuing because k3s is already installed: {{ item.item }}"
+  loop: "{{ preflight_reachable.results | default([]) | selectattr('failed', 'true') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 - name: Check the Tailscale apt repository has this Ubuntu release
   ansible.builtin.uri:
@@ -50,11 +65,6 @@
     status_code: 200
   when: homelab_exposure == 'tailscale'
   changed_when: false
-
-- name: Check whether k3s is already installed
-  ansible.builtin.stat:
-    path: /usr/local/bin/k3s
-  register: preflight_k3s_binary
 
 - name: Check that k3s ports are free
   ansible.builtin.wait_for:
@@ -83,9 +93,11 @@
       - homelab_telemetry_sites | length > 0
       - homelab_telemetry_sites | unique | length == homelab_telemetry_sites | length
       - homelab_telemetry_sites | reject('match', '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') | list | length == 0
+      - homelab_telemetry_unrestricted_sites | difference(homelab_telemetry_sites) | length == 0
     fail_msg: >-
       homelab_telemetry_enabled needs homelab_telemetry_sites: a list of unique site names made of
       lowercase letters, digits and dashes, e.g. [site-a, site-b]. One bearer token is created per site.
+      homelab_telemetry_unrestricted_sites may only name sites from that list.
   when: homelab_telemetry_enabled | bool
 
 - name: Assert the stale-source alert settings are valid
@@ -94,6 +106,7 @@
       - homelab_telemetry_enabled | bool
       - homelab_telemetry_stale_after is match('^[0-9]+[smhd]$')
       - homelab_telemetry_stale_for is match('^[0-9]+[smhd]$')
+      - homelab_telemetry_watch_for is match('^[0-9]+d$')
       - >-
         (homelab_telemetry_offline + (homelab_telemetry_sources | map(attribute='offline', default=[]) | flatten))
         | rejectattr('from', 'match', '^([01][0-9]|2[0-3]):[0-5][0-9]$') | list | length == 0

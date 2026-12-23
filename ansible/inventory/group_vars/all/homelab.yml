@@ -74,6 +74,7 @@ homelab_heartbeat_url: ""
 homelab_heartbeat_interval: 5min
 homelab_ntfy_url: ""                    # e.g. http://<other-device>:<port>
 homelab_ntfy_topic: ""
+homelab_pool_full_percent: 85           # warn (heartbeat and ntfy) when a pool is fuller than this
 # Alerts go to ntfy (when set) for: failed systemd units (backups, k3s, sanoid),
 # SMART warnings, UPS events, ZFS events, and Flux reconciliation errors.
 # The heartbeat is withheld when backups are older than these (minutes):
@@ -114,6 +115,12 @@ homelab_offsite_paths:
   - "/{{ homelab_pool_bulk }}/backups"
   - "/{{ homelab_pool_bulk }}/archive"
   - "/{{ homelab_pool_bulk }}/mirror"
+# App volumes too: the newest snapshot of every volume on both pools, except these namespaces.
+homelab_offsite_volumes: true
+homelab_offsite_skip_namespaces: [registry-cache, homelab-verify]
+# Weekly removal of old snapshots. Set to false when the target is append-only (it refuses
+# deletes) and prune on the target instead.
+homelab_offsite_prune: true
 homelab_offsite_calendar: "*-*-* 01:30"
 homelab_offsite_keep: "--keep-daily 7 --keep-weekly 5 --keep-monthly 12"
 
@@ -140,6 +147,9 @@ homelab_registry_cache_size: 50Gi
 # deploy into /etc/homelab/secrets/telemetry/<site>.token.
 homelab_telemetry_enabled: false
 homelab_telemetry_sites: []             # site names, lowercase [a-z0-9-], e.g. [site-a, site-b]
+# Each token is bound to its own site for reads and writes. List a site here only if its token
+# must write or read several sites (for example a hub that forwards for others).
+homelab_telemetry_unrestricted_sites: []
 homelab_telemetry_storage_class: fast
 homelab_telemetry_size: 100Gi
 homelab_telemetry_retention: 1y         # VictoriaMetrics -retentionPeriod syntax
@@ -147,6 +157,7 @@ homelab_telemetry_retention: 1y         # VictoriaMetrics -retentionPeriod synta
 # sent to ntfy (homelab_ntfy_url / homelab_ntfy_topic). Needs homelab_telemetry_enabled.
 homelab_telemetry_alerts_enabled: false
 homelab_telemetry_stale_after: 6h         # silence longer than this is "stopped"
+homelab_telemetry_watch_for: 30d          # keep alerting about a silent source this long
 homelab_telemetry_stale_for: 10m          # the condition must hold this long before alerting
 # Windows when silence is expected (a site that is off at night), [{from: "22:00", to: "06:00",
 # tz: "Europe/Berlin"}]. Silence inside a window never alerts. Windows may wrap midnight.
@@ -185,7 +196,7 @@ homelab_ts_authkey: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"
 homelab_ts_oauth_client_id: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_ID') }}"
 homelab_ts_oauth_client_secret: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') }}"
 
-# --- Network boot for other machines (ADR 0026) ---------------------------------
+# --- Network boot for other machines (ADR 0028) ---------------------------------
 # PXE menu with the Ubuntu installer. Works next to your router's DHCP server.
 homelab_pxe_enabled: false
 homelab_pxe_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"   # must be on the clients' LAN

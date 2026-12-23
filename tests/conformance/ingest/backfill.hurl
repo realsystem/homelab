@@ -17,7 +17,7 @@ HTTP *
 GET {{base_url}}/api/v1/export
 Authorization: Bearer {{token}}
 [QueryStringParams]
-match[]: conformance_backfill_value{site="conformance",source="backfill"}
+match[]: conformance_backfill_value{source="backfill"}
 # Written data must become readable within 10 s (TI-012); retry until the asserts pass.
 [Options]
 retry: 10
