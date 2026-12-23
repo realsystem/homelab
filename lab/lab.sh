@@ -345,7 +345,9 @@ EOF
     || { kc -n telemetry logs isolation || true; die "site tokens are not isolated"; }
 
   check "telemetry: data survives a restart of the TSDB"
-  kc -n telemetry rollout restart deploy/victoria-metrics >/dev/null
+  # Not "rollout restart": it edits the Deployment, and Flux reverting that restarts the store again
+  # at a random moment during the later checks.
+  kc -n telemetry delete pod -l app=victoria-metrics --wait=true >/dev/null
   kc -n telemetry rollout status deploy/victoria-metrics --timeout=180s >/dev/null
   kc -n telemetry delete pod persist --ignore-not-found >/dev/null
   kc -n telemetry run persist --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
@@ -379,7 +381,7 @@ stale_probe,site=lab-live,node=n1,source=probe value=1 \$new\" &&
   kc -n telemetry run grafana-check --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
     set -e
     curl -sf --retry 10 --retry-all-errors --retry-delay 3 http://grafana:3000/api/health | grep -q '\"database\": *\"ok\"'
-    curl -sf -u admin:$gpw http://grafana:3000/api/datasources/uid/victoriametrics/health | grep -q OK
+    curl -sf --retry 10 --retry-all-errors --retry-delay 3 -u admin:$gpw http://grafana:3000/api/datasources/uid/victoriametrics/health | grep -q OK
     curl -sf -u admin:$gpw 'http://grafana:3000/api/search?query=Source%20health' | grep -q source-health
     curl -sf -u admin:$gpw http://grafana:3000/api/dashboards/uid/source-health | grep -q 'interval'
     [ \"\$(curl -s -o /dev/null -w '%{http_code}' http://grafana:3000/api/dashboards/uid/source-health)\" = 401 ]" >/dev/null
