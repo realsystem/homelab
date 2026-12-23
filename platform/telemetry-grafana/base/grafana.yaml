@@ -6,6 +6,8 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: grafana
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled  # keep the data when the layer is turned off
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: ${HOMELAB_TELEMETRY_CLASS:=fast}

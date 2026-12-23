@@ -1,0 +1,42 @@
+---
+# After a rebuild the bulk pool still holds the old system's backups. Set them aside before
+# anything writes there: syncoid refuses a replica it shares no snapshot with, and the host
+# backup (rsync --delete) would replace the old keys and tokens with the new system's.
+# Nothing is deleted. On a system that has backed up before, this does nothing.
+- name: Read the snapshots of the fast pool and of its replica
+  ansible.builtin.command: "zfs list -H -o guid -t snapshot -d 1 {{ item }}"
+  loop:
+    - "{{ homelab_pool_fast }}/k8s"
+    - "{{ protect_replica_target }}"
+  register: protect_guids
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Set aside a replica that belongs to another pool
+  ansible.builtin.command: >-
+    zfs rename {{ protect_replica_target }}
+    {{ protect_replica_target }}-before-{{ now(utc=true).strftime('%Y%m%d-%H%M%S') }}
+  changed_when: true
+  when:
+    - protect_guids.results[0].rc == 0
+    - protect_guids.results[1].rc == 0
+    - protect_guids.results[0].stdout_lines | intersect(protect_guids.results[1].stdout_lines) | length == 0
+
+- name: Check whether this system has backed itself up before
+  ansible.builtin.stat:
+    path: "{{ protect_stamp_dir }}/host-backup.ok"
+  register: protect_backed_up
+
+- name: Look for a host backup from an earlier system
+  ansible.builtin.stat:
+    path: "{{ protect_host_backup_dir }}/etc"
+  register: protect_old_backup
+
+- name: Keep a copy of the earlier system's host and etcd backups
+  ansible.builtin.command: "cp -a {{ item }} {{ item }}-before-{{ now(utc=true).strftime('%Y%m%d-%H%M%S') }}"
+  loop:
+    - "{{ protect_host_backup_dir }}"
+    - "{{ protect_etcd_dir }}"
+  changed_when: true
+  when: protect_old_backup.stat.exists and not protect_backed_up.stat.exists

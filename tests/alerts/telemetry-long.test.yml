@@ -1,0 +1,20 @@
+---
+# A source that stays silent past the 7 day lookback must keep alerting (no false "resolved").
+rule_files:
+  - rules.yml
+evaluation_interval: 10m
+
+tests:
+  - name: silent for more than a week
+    interval: 10m
+    input_series:
+      - series: 'reading{site="lab",node="n",source="x"}'
+        values: '1 1 1'
+    alert_rule_test:
+      - eval_time: 9d
+        alertname: SourceStopped
+        exp_alerts:
+          - exp_labels: {severity: warning, site: lab, node: n, source: x}
+            exp_annotations:
+              summary: "lab/n/x stopped reporting"
+              description: "No new data from lab/n/x: the newest sample is 8d 23h 40m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."

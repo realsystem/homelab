@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for zfs. $MOCK/<verb-specific> files hold the answers; every call is logged.
+echo "zfs $*" >> "$MOCK/calls"
+for last in "$@"; do :; done
+f="$MOCK/$(echo "$last" | tr '/' '_')"
+case "$*" in
+  *"-o guid"*) cat "$f.guid" ;;
+  *"-t snapshot"*) cat "$f.snaps" ;;
+  "list"*"-o name,creation"*) cat "$f.created" ;;
+  "list"*) cat "$f.sets" ;;
+  "get"*) echo yes ;;
+  "clone"* | "rename"*) : ;;
+  *) exit 1 ;;
+esac 2>/dev/null

@@ -1,6 +1,7 @@
 {
   "homelab_telemetry_stale_after": "6h",
   "homelab_telemetry_stale_for": "10m",
+  "homelab_telemetry_watch_for": "30d",
   "homelab_telemetry_offline": [{"from": "02:00", "to": "14:00", "tz": "UTC"}],
   "homelab_telemetry_sources": [
     {"site": "farm", "source": "sensors", "stale_after": "30m",

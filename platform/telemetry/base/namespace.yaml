@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: telemetry
+  # Turning the layer off must not delete the data: without this Flux would remove the
+  # namespace and the volumes in it (ADR 0026).
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled

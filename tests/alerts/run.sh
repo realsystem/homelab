@@ -15,6 +15,6 @@ env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True)  # as Ansible's t
 text = open(f"{repo}/ansible/roles/gitops/templates/vmalert-rules.yml.j2").read()
 open(out, "w").write(env.from_string(text).render(**json.load(open(vars_file))))
 PY
-cp "$here/telemetry.test.yml" "$work/"
+cp "$here"/*.test.yml "$work/"
 cd "$work"
-${VMALERT_TOOL:-vmalert-tool} unittest --disableAlertgroupLabel --files "$work/telemetry.test.yml"
+${VMALERT_TOOL:-vmalert-tool} unittest --disableAlertgroupLabel --files "$work/telemetry.test.yml" --files "$work/telemetry-long.test.yml"
