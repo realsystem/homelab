@@ -1,8 +1,8 @@
 # 0026: Recovery paths that hold when used
 
 Status: accepted
-Supersedes: parts of 0012 (what goes off-site), 0016 (what a rebuild needs) and 0018 (what the
-drill proves). The rest of each stands.
+Supersedes: parts of 0002 and 0006 (`vmbackup` for the TSDB), 0012 (what goes off-site), 0016 (what a
+rebuild needs) and 0018 (what the drill proves). The rest of each stands.
 
 ## Context
 A review on 2026-12-22 tested the recovery paths. The off-site backup left out etcd and the host
@@ -31,7 +31,8 @@ start. Turning telemetry off deleted its volume.
 
 ## Consequences
 - The first off-site upload is as large as your volumes. `homelab_offsite_volumes: false` opts out.
-- Volumes are crash-consistent copies: fine for VictoriaMetrics; an app that needs more must
+- Volumes are copied from atomic ZFS snapshots, as after a power cut. VictoriaMetrics is built to start
+  from that state, so `vmbackup` is not used; an app that needs more must
   dump its data to a volume itself.
 - Data of a disabled feature uses space until you delete it (RUNBOOKS.md, "Turn a feature off").
 - `tests/recovery` runs these paths in CI against a stub `zfs`. ZFS itself is only exercised on
