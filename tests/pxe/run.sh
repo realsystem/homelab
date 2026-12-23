@@ -5,10 +5,13 @@
 # installed), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.
 # The ISO is a stand-in holding a real kernel and a tiny initrd, not the Ubuntu installer.
 # Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip genisoimage busybox-static cpio
-# qemu-system-x86 ovmf curl.   KERNEL=/path/to/vmlinuz overrides the running kernel's image.
+# qemu-system-x86 ovmf curl.   KERNEL=/path/to/vmlinuz overrides the running kernel's image,
+# ACCEL=kvm uses hardware acceleration.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# Emulation by default: with nested KVM on the CI runner the kernel loaded but never reached init.
+accel="${ACCEL:-tcg}"
 kernel="${KERNEL:-/boot/vmlinuz-$(uname -r)}"
 w=$(mktemp -d); chmod 755 "$w"
 pids=()
@@ -40,6 +43,7 @@ genisoimage -quiet -R -J -o "$w/test.iso" "$w/iso"
 
 echo "== render the role"
 ANSIBLE_CONFIG=ansible.cfg ansible-playbook tests/pxe/render.yml -e "out=$w" > "$w/render.log"
+sed -i 's/ ---/ console=ttyS0 ---/' "$w/http/boot.ipxe"   # test only: kernel messages in serial.log
 cp /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi "$w/tftp/"
 # shellcheck disable=SC2016
 iso_url=$(grep -o '\${base}/ubuntu/[^ ]*\.iso' "$w/http/boot.ipxe" | sed 's|${base}|http://192.0.2.10:8069|')
@@ -85,7 +89,6 @@ sleep 2
 lan curl -s -m 20 -o "$w/loader" tftp://192.0.2.10/undionly.kpxe
 cmp "$w/loader" /usr/lib/ipxe/undionly.kpxe
 
-accel=tcg; [ -w /dev/kvm ] && accel=kvm
 waitfor() { # file, pattern, seconds
   for _ in $(seq "$3"); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 1; done
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
