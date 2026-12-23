@@ -1,11 +1,12 @@
 #!/bin/bash
 # Boots virtual machines from the pxe role's configuration (ADR 0028), in network namespaces:
 #   router: plain DHCP server, no boot information     srv: the role's dnsmasq, nginx, menu and firewall
-# For BIOS and UEFI it checks that an untouched menu falls through to the local disk (nothing is
-# installed), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.
+# The server has a second card with the default route, which must not end up in the boot files.
+# For BIOS and UEFI it checks that an untouched menu boots the machine's own disk (HL-011), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.
 # The ISO is a stand-in holding a real kernel and a tiny initrd, not the Ubuntu installer.
 # Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip genisoimage busybox-static cpio
-# qemu-system-x86 ovmf curl.   KERNEL=/path/to/vmlinuz overrides the running kernel's image.
+# qemu-system-x86 ovmf curl grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools.
+#  KERNEL=/path/to/vmlinuz overrides the running kernel's image.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -39,6 +40,16 @@ chmod +x "$w/initrd/init"
 (cd "$w/initrd" && find . | cpio -o -H newc --quiet | gzip) > "$w/iso/casper/initrd"
 genisoimage -quiet -R -J -o "$w/test.iso" "$w/iso"
 
+echo "== local disk (BIOS and UEFI bootable)"
+mkdir -p "$w/disk/boot/grub"
+cat > "$w/disk/boot/grub/grub.cfg" <<'EOF'
+serial --unit=0 --speed=115200
+terminal_output serial
+echo LOCAL-DISK-BOOTED
+sleep 600
+EOF
+grub-mkrescue -o "$w/disk.img" "$w/disk" > "$w/grub.log" 2>&1
+
 echo "== render the role"
 ANSIBLE_CONFIG=ansible.cfg ansible-playbook tests/pxe/render.yml -e "out=$w" > "$w/render.log"
 sed -i 's/ ---/ console=ttyS0 ---/' "$w/http/boot.ipxe"   # test only: kernel messages in serial.log
@@ -63,6 +74,9 @@ lan ip link set srv1 master br0 up
 srv ip addr add 192.0.2.10/24 dev srv0
 srv ip link set srv0 up
 srv ip link set lo up
+srv ip link add wan0 type veth peer name wan1
+srv ip addr add 198.51.100.10/24 dev wan0
+srv ip link set wan0 up
 lan ip tuntap add tap0 mode tap
 lan ip link set tap0 master br0 up
 
@@ -105,8 +119,9 @@ boot() { # firmware, choice (local|ubuntu)
   : > "$w/access.log"; rm -f "$w/serial.log" "$mon"; mkfifo "$mon"
   exec 9<> "$mon"
   # -cpu max: the busybox of an x86-64-v3 Ubuntu needs AVX, which the default model lacks.
-  ip netns exec pxe-lan qemu-system-x86_64 -accel "$accel" -cpu max -m 1024 -display none -no-reboot "${fw[@]}" -boot n \
-    -netdev tap,id=n,ifname=tap0,script=no,downscript=no -device "virtio-net-pci,netdev=n,mac=52:54:00:12:34:56$rom" \
+  ip netns exec pxe-lan qemu-system-x86_64 -accel "$accel" -cpu max -m 1024 -display none -no-reboot "${fw[@]}" \
+    -netdev tap,id=n,ifname=tap0,script=no,downscript=no -device "virtio-net-pci,netdev=n,mac=52:54:00:12:34:56,bootindex=1$rom" \
+    -drive "if=none,id=d,format=raw,snapshot=on,file=$w/disk.img" -device virtio-blk-pci,drive=d,bootindex=2 \
     -device virtio-rng-pci \
     -serial "file:$w/serial.log" -monitor stdio <&9 > "$w/qemu.log" 2>&1 &
   local vm=$!; pids+=("$vm")
@@ -117,7 +132,8 @@ boot() { # firmware, choice (local|ubuntu)
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso-url=$iso_url" "$w/serial.log" || { echo "kernel did not get the ISO address"; return 1; }
   else
-    sleep 25
+    # UEFI firmware may try its other network entries (IPv6, HTTP) before the disk, which takes minutes.
+    waitfor "$w/serial.log" LOCAL-DISK-BOOTED 420
     if grep -q vmlinuz "$w/access.log"; then echo "the default entry started an installer"; return 1; fi
   fi
   kill "$vm" 2>/dev/null || true

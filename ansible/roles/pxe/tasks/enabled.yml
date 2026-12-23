@@ -31,12 +31,14 @@
   loop: [undionly.kpxe, ipxe.efi]
   notify: Restart homelab-pxe
 
-# Only when missing: get_url verifies the checksum before it puts the file in place, and
-# upstream drops older point releases from SHA256SUMS, which would break later runs.
+# With homelab_pxe_iso_sha256 set, the ISO on disk is checked on every run, and downloaded again
+# when it differs. Without it, only a missing ISO is downloaded: get_url verifies before it puts the
+# file in place, and upstream drops older point releases from SHA256SUMS, which would break later runs.
 - name: Look for the installer ISO
   ansible.builtin.stat:
     path: "{{ pxe_http_dir }}/ubuntu/{{ pxe_iso_name }}"
-    get_checksum: false
+    get_checksum: "{{ homelab_pxe_iso_sha256 | length > 0 }}"
+    checksum_algorithm: sha256
   register: pxe_iso
 
 - name: Download the installer ISO (about 3 GB) and verify it
@@ -48,7 +50,9 @@
     group: root
     mode: "0644"
     timeout: 60
-  when: not pxe_iso.stat.exists
+  when: >-
+    not pxe_iso.stat.exists
+    or (homelab_pxe_iso_sha256 | length > 0 and pxe_iso.stat.checksum != homelab_pxe_iso_sha256)
 
 - name: Take the installer kernel and initrd out of the ISO
   community.general.iso_extract:

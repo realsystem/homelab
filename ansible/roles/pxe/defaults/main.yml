@@ -6,5 +6,5 @@ pxe_http_dir: "{{ pxe_root }}/http"
 pxe_menu_timeout_ms: 15000              # then the client boots its own disk
 pxe_iso_name: "{{ homelab_pxe_iso_url | basename }}"
 pxe_iso_sums_url: "{{ homelab_pxe_iso_url | dirname }}/SHA256SUMS"
-pxe_base_url: "http://{{ homelab_node_ip }}:{{ homelab_pxe_http_port }}"
+pxe_base_url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}"
 pxe_network: "{{ ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4.network }}"

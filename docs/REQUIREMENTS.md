@@ -20,7 +20,7 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 | HL-008 | Namespaces using `tenant-baseline` refuse ingress from other namespaces | M | lab verify (network policy) | [V] |
 | HL-009 | Namespaces using `egress-allowlist` reach only DNS and themselves | M | lab verify (egress) | [V] |
 | HL-010 | No vendor account is needed to run, recover or stop the platform | M | exposure `none`/`wireguard` modes; mirrors; vendored code | [V] |
-| HL-011 | With network boot on, a client that nobody touches boots its own disk; an installer starts only when chosen | M | CI `pxe` (BIOS and UEFI boots) | [V] |
+| HL-011 | With network boot on, a client that nobody touches boots its own disk; an installer starts only when chosen | M | CI `pxe` (BIOS and UEFI machines with a bootable disk) | [V] |
 
 ## Change control
 

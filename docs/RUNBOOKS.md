@@ -237,6 +237,7 @@ Leave your router's DHCP settings alone.
 |---|---|
 | Nothing in the log | Different VLAN or subnet, wrong `homelab_pxe_interface`, or network boot is off in the firmware |
 | DHCP lines, no `sent ... ipxe.efi` or `undionly.kpxe` | Another device also sends boot information: remove next-server / options 66 and 67 on the router |
+| Left alone, a UEFI machine takes minutes to reach its disk | The firmware tries its other network entries first (IPv6, HTTP boot). Turn those off, or put the disk first and use the one-time boot menu to install |
 | File sent, then a security error on the machine | Secure Boot is on |
 | iPXE starts, no menu | `curl http://<server>:8069/boot.ipxe` from another machine; check `/var/log/nginx/homelab-pxe.log` |
 | Installer starts, then cannot find the ISO or runs out of memory | Not enough RAM |

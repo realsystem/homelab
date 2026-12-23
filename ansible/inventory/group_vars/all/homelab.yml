@@ -200,6 +200,8 @@ homelab_ts_oauth_client_secret: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIE
 # PXE menu with the Ubuntu installer. Works next to your router's DHCP server.
 homelab_pxe_enabled: false
 homelab_pxe_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"   # must be on the clients' LAN
+# Derived, do not set: this host's address on that interface, which clients are sent to.
+homelab_pxe_address: "{{ ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4.address }}"
 homelab_pxe_http_port: 8069
 homelab_pxe_iso_url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
 homelab_pxe_iso_sha256: ""              # empty = check against SHA256SUMS next to the ISO

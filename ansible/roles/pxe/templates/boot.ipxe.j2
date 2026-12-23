@@ -10,8 +10,10 @@ item --key s shell   iPXE shell
 choose --default local --timeout {{ pxe_menu_timeout_ms }} target || goto local
 goto ${target}
 
+# exit 1: a plain exit tells UEFI firmware that booting worked, and it stops at its setup screen
+# instead of trying the next entry, the disk.
 :local
-exit
+exit 1
 
 :ubuntu
 kernel ${base}/ubuntu/vmlinuz initrd=initrd ip=dhcp iso-url=${base}/ubuntu/{{ pxe_iso_name }} --- || goto failed

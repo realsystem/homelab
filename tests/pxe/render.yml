@@ -8,6 +8,12 @@
     - ../../ansible/roles/pxe/defaults/main.yml
     - vars.yml
   tasks:
+    - name: Pretend to be a server with two network cards
+      ansible.builtin.set_fact:
+        srv0: {ipv4: {address: 192.0.2.10, network: 192.0.2.0}}
+        default_ipv4: {interface: wan0, address: 198.51.100.10}
+        cacheable: true
+
     - name: Render
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../../ansible/roles/{{ item.role }}/templates/{{ item.src }}"

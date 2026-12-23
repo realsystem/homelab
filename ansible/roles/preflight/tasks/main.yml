@@ -175,6 +175,7 @@
     that:
       - homelab_pxe_interface in ansible_facts['interfaces']
       - ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4.network is defined
+      - homelab_pxe_address is match('^[0-9.]+$')
       - homelab_pxe_http_port | int not in ([80, 443, homelab_ssh_port | int] + preflight_k3s_ports)
       - homelab_pxe_iso_url is match('^https://.+[.]iso$')
       - homelab_pxe_iso_sha256 is match('^([0-9a-f]{64})?$')

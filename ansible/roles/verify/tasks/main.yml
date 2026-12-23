@@ -241,7 +241,7 @@
 
 - name: Check the network boot menu is served
   ansible.builtin.uri:
-    url: "http://{{ homelab_node_ip }}:{{ homelab_pxe_http_port }}/boot.ipxe"
+    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/boot.ipxe"
   when: homelab_pxe_enabled | bool
 
 # The wildcard record lives on your router or local DNS, outside this automation.
@@ -343,6 +343,6 @@
         else 'cluster only (kubectl -n telemetry port-forward svc/grafana 3000)')
         ~ ', user admin, password in ' ~ homelab_state_dir ~ '/secrets/telemetry/_grafana.password')
         if homelab_telemetry_grafana_enabled | bool else 'off') }}
-      - "Network boot: {{ ('on; menu at http://' ~ homelab_node_ip ~ ':' ~ homelab_pxe_http_port ~ '/boot.ipxe') if homelab_pxe_enabled | bool else 'off' }}"
+      - "Network boot: {{ ('on; menu at http://' ~ homelab_pxe_address ~ ':' ~ homelab_pxe_http_port ~ '/boot.ipxe') if homelab_pxe_enabled | bool else 'off' }}"
       - "Watchdog: {{ 'on' if homelab_heartbeat_url | length > 0 else 'OFF (set homelab_heartbeat_url)' }}"
       - "Reboot pending: {{ verify_reboot.stat.exists }}"

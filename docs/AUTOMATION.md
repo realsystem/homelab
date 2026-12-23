@@ -241,7 +241,7 @@ saying why.
 | Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; deployed on the server |
 | Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; deployed on the server |
 | Grafana (provisioned datasource and "Source health" dashboard, Gateway route) | manifests validated in CI; lab `verify` checks health, the datasource, the dashboard, login required, and the Gateway route; not run on the server |
-| Network boot (pxe role) | CI job `pxe` renders the role's dnsmasq, nginx, menu and firewall files and boots QEMU machines from them (BIOS and UEFI) with a stand-in ISO; **not run**: the role's tasks on a host, the ISO download, the real Ubuntu installer, physical network cards |
+| Network boot (pxe role) | CI job `pxe` renders the role's dnsmasq, nginx, menu and firewall files and boots QEMU machines from them (BIOS and UEFI, server with two network cards) with a stand-in ISO; an untouched machine reaches its own disk; **not run**: the role's tasks on a host, the ISO download, the real Ubuntu installer, physical network cards |
 | Telemetry: MQTT, client templates | not implemented yet |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
