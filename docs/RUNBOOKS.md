@@ -268,6 +268,9 @@ Needed when the homelab servers themselves are to be installed (ADR 0029). The m
 [INSTALL](proxmox/INSTALL.md) from section 2. Pull the trays of all data disks first. The machine needs
 more than 8 GB of RAM: with 7 GB the installer stops with "No space left on device".
 
+With a BMC nobody has to stand at the server: `ipmitool ... chassis bootdev pxe options=efiboot`, then
+`chassis power on`, boots it from the network once. The menu and entry `c` appear on the serial console.
+
 ## Trust the internal CA on your devices
 
 Export the root certificate:

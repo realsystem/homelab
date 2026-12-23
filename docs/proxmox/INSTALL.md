@@ -56,6 +56,10 @@ On Windows use Rufus in **DD mode**; on macOS, balenaEtcher.
 - Boot mode **UEFI**.
 - Virtualization (VT-x) and **VT-d** enabled.
 - 4U: the NVMe card's slot option ROM set to **EFI**.
+- For network boot instead of a stick: under Advanced > PCIe/PCI/PnP Configuration set **Network Stack**
+  to Enabled and **Onboard LAN Option ROM Type** to EFI; IPv4 PXE support then appears and is on. Leave the
+  network below the disks and sticks in the boot order. With the defaults (Disabled, Legacy) the server
+  skips the network without a message, also when the BMC asks for it.
 - F11 at power-on gives the one-time boot menu: pick the `UEFI:` entry of the stick.
 
 ## 3. Installer answers, both servers
