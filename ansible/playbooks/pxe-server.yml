@@ -1,0 +1,21 @@
+---
+# Network boot only, for a machine that is not the homelab server (ADR 0029): no k3s, storage or
+# firewall changes. The machine's own firewall must let in UDP 67, 69, 4011 and TCP
+# homelab_pxe_http_port on that interface (docs/RUNBOOKS.md).
+- name: Network boot server
+  hosts: homelab
+  gather_facts: true
+  tasks:
+    - name: Check the settings
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: pxe
+
+    - name: Network boot
+      ansible.builtin.include_role:
+        name: pxe
+
+    - name: Check that it works
+      ansible.builtin.include_role:
+        name: verify
+        tasks_from: pxe

@@ -1,0 +1,48 @@
+---
+# The Ubuntu Server installer, interactive only (ADR 0028).
+- name: Create the Ubuntu directory
+  ansible.builtin.file:
+    path: "{{ pxe_http_dir }}/ubuntu"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# With homelab_pxe_iso_sha256 set, the ISO on disk is checked on every run, and downloaded again
+# when it differs. Without it, only a missing ISO is downloaded: get_url verifies before it puts the
+# file in place, and upstream drops older point releases from SHA256SUMS, which would break later runs.
+- name: Look for the installer ISO
+  ansible.builtin.stat:
+    path: "{{ pxe_http_dir }}/ubuntu/{{ pxe_iso_name }}"
+    get_checksum: "{{ homelab_pxe_iso_sha256 | length > 0 }}"
+    checksum_algorithm: sha256
+  register: pxe_iso
+
+- name: Download the installer ISO (about 3 GB) and verify it
+  ansible.builtin.get_url:
+    url: "{{ homelab_pxe_iso_url }}"
+    dest: "{{ pxe_http_dir }}/ubuntu/{{ pxe_iso_name }}"
+    checksum: "sha256:{{ homelab_pxe_iso_sha256 if homelab_pxe_iso_sha256 | length > 0 else pxe_iso_sums_url }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 60
+  when: >-
+    not pxe_iso.stat.exists
+    or (homelab_pxe_iso_sha256 | length > 0 and pxe_iso.stat.checksum != homelab_pxe_iso_sha256)
+
+- name: Take the installer kernel and initrd out of the ISO
+  community.general.iso_extract:
+    image: "{{ pxe_http_dir }}/ubuntu/{{ pxe_iso_name }}"
+    dest: "{{ pxe_http_dir }}/ubuntu"
+    files: [casper/vmlinuz, casper/initrd]
+  when: pxe_iso.stat.exists or not ansible_check_mode
+
+- name: Make the kernel and initrd readable by nginx
+  ansible.builtin.file:
+    path: "{{ pxe_http_dir }}/ubuntu/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [vmlinuz, initrd]
+  when: pxe_iso.stat.exists or not ansible_check_mode

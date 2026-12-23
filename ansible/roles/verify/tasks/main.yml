@@ -234,15 +234,8 @@
   failed_when: verify_ups.rc != 0 or verify_ups.stdout is not search('\b(OL|OB)\b')
   when: homelab_ups_enabled | bool
 
-- name: Check the network boot service is running
-  ansible.builtin.command: systemctl is-active homelab-pxe.service  # noqa: command-instead-of-module (read-only)
-  changed_when: false
-  when: homelab_pxe_enabled | bool
-
-- name: Check the network boot menu is served
-  ansible.builtin.uri:
-    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/boot.ipxe"
-  when: homelab_pxe_enabled | bool
+- name: Check network boot
+  ansible.builtin.include_tasks: pxe.yml
 
 # The wildcard record lives on your router or local DNS, outside this automation.
 - name: Check the LAN wildcard name resolves to the Gateway

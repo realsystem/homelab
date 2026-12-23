@@ -2,9 +2,10 @@
 # Boots virtual machines from the pxe role's configuration (ADR 0028), in network namespaces:
 #   router: plain DHCP server, no boot information     srv: the role's dnsmasq, nginx, menu and firewall
 # The server has a second card with the default route, which must not end up in the boot files.
-# For BIOS and UEFI it checks that an untouched menu boots the machine's own disk (HL-011), and that choosing Ubuntu loads the kernel and initrd and passes the ISO address.
-# The ISO is a stand-in holding a real kernel and a tiny initrd, not the Ubuntu installer.
-# Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip genisoimage busybox-static cpio
+# For BIOS and UEFI it checks that an untouched menu boots the machine's own disk (HL-011), that choosing Ubuntu loads the kernel and initrd and passes the ISO address, and that choosing Proxmox also puts
+# the whole ISO at /proxmox.iso in the initrd and never starts the automated installer.
+# The ISOs are stand-ins holding a real kernel and a tiny initrd, not the installers.
+# Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip zstd genisoimage busybox-static cpio
 # qemu-system-x86 ovmf curl grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools.
 #  KERNEL=/path/to/vmlinuz overrides the running kernel's image.
 set -euo pipefail
@@ -25,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== stand-in ISO"
-mkdir -p "$w"/{iso/casper,initrd/bin,tftp,http/ubuntu}
+mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,tftp,http/ubuntu,http/proxmox}
 cp "$kernel" "$w/iso/casper/vmlinuz"
 cp "$(command -v busybox)" "$w/initrd/bin/busybox"
 cat > "$w/initrd/init" <<'EOF'
@@ -33,12 +34,16 @@ cat > "$w/initrd/init" <<'EOF'
 /bin/busybox mkdir -p /proc /dev
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t devtmpfs dev /dev
-echo "PXE-TEST-BOOTED $(/bin/busybox cat /proc/cmdline)" > /dev/ttyS0
+echo "PXE-TEST-BOOTED iso=$(/bin/busybox md5sum /proxmox.iso 2>/dev/null) $(/bin/busybox cat /proc/cmdline)" > /dev/ttyS0
 /bin/busybox poweroff -f
 EOF
 chmod +x "$w/initrd/init"
 (cd "$w/initrd" && find . | cpio -o -H newc --quiet | gzip) > "$w/iso/casper/initrd"
 genisoimage -quiet -R -J -o "$w/test.iso" "$w/iso"
+cp "$kernel" "$w/pve/boot/linux26"
+gzip -dc "$w/iso/casper/initrd" | zstd -q > "$w/pve/boot/initrd.img"
+head -c 1000001 /dev/urandom > "$w/pve/filler"    # an odd size, as padding between the initrds matters
+genisoimage -quiet -R -J -o "$w/http/proxmox/proxmox.iso" "$w/pve"
 
 echo "== local disk (BIOS and UEFI bootable)"
 mkdir -p "$w/disk/boot/grub"
@@ -53,6 +58,8 @@ grub-mkrescue -o "$w/disk.img" "$w/disk" > "$w/grub.log" 2>&1
 echo "== render the role"
 ANSIBLE_CONFIG=ansible.cfg ansible-playbook tests/pxe/render.yml -e "out=$w" > "$w/render.log"
 sed -i 's/ ---/ console=ttyS0 ---/' "$w/http/boot.ipxe"   # test only: kernel messages in serial.log
+if grep -v '^#' "$w/http/boot.ipxe" | grep -q auto-installer; then echo "the menu has an automated installer"; exit 1; fi
+zstd -dcq "$w/http/proxmox/initrd.img" | gzip -1 > "$w/http/proxmox/initrd.gz"
 cp /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi "$w/tftp/"
 # shellcheck disable=SC2016
 iso_url=$(grep -o '\${base}/ubuntu/[^ ]*\.iso' "$w/http/boot.ipxe" | sed 's|${base}|http://192.0.2.10:8069|')
@@ -106,7 +113,7 @@ waitfor() { # file, pattern, seconds
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
 }
 
-boot() { # firmware, choice (local|ubuntu)
+boot() { # firmware, choice (local|ubuntu|proxmox|pveserial)
   echo "== $1, $2 ($accel)"
   local fw=() rom="" mon="$w/mon"
   if [ "$1" = uefi ]; then
@@ -131,10 +138,18 @@ boot() { # firmware, choice (local|ubuntu)
     waitfor "$w/access.log" 'GET /ubuntu/initrd' 60
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso-url=$iso_url" "$w/serial.log" || { echo "kernel did not get the ISO address"; return 1; }
+  elif [ "$2" != local ]; then
+    local key=p; [ "$2" = pveserial ] && key=c
+    sleep 3; echo "sendkey $key" >&9
+    waitfor "$w/access.log" 'GET /proxmox/proxmox.iso' 60
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    grep -q "iso=$(md5sum < "$w/http/proxmox/proxmox.iso" | cut -c1-32) .*proxmox-tui-mode" "$w/serial.log" \
+      || { echo "the installer did not get an intact ISO"; cat "$w/serial.log"; return 1; }
+    if [ "$2" = pveserial ]; then grep -q 'console=ttyS0,115200' "$w/serial.log"; fi
   else
     # UEFI firmware may try its other network entries (IPv6, HTTP) before the disk, which takes minutes.
     waitfor "$w/serial.log" LOCAL-DISK-BOOTED 420
-    if grep -q vmlinuz "$w/access.log"; then echo "the default entry started an installer"; return 1; fi
+    if grep -qE 'vmlinuz|linux26' "$w/access.log"; then echo "the default entry started an installer"; return 1; fi
   fi
   kill "$vm" 2>/dev/null || true
   wait "$vm" 2>/dev/null || true
@@ -145,6 +160,8 @@ boot() { # firmware, choice (local|ubuntu)
 for fw in bios uefi; do
   boot "$fw" local
   boot "$fw" ubuntu
+  boot "$fw" proxmox
+  boot "$fw" pveserial
 done
 grep -q 'sent .*ipxe.efi' "$w/pxe.log" || { echo "UEFI firmware did not load iPXE from TFTP"; exit 1; }
 echo "PXE boots work on BIOS and UEFI"

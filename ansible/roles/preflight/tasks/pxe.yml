@@ -1,0 +1,20 @@
+---
+# Also used by the pxe-server playbook, on machines that run nothing else from this repository.
+- name: Assert network boot settings
+  ansible.builtin.assert:
+    that:
+      - homelab_pxe_interface in ansible_facts['interfaces']
+      - ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4.network is defined
+      - homelab_pxe_address is match('^[0-9.]+$')
+      - homelab_pxe_http_port | int not in ([80, 443, homelab_ssh_port | int] + preflight_k3s_ports)
+      - homelab_pxe_iso_url is match('^https://.+[.]iso$')
+      - homelab_pxe_iso_sha256 is match('^([0-9a-f]{64})?$')
+      - homelab_pxe_ubuntu_enabled | bool or homelab_pxe_proxmox_iso_url | length > 0
+      - homelab_pxe_proxmox_iso_url is match('^(https://.+[.]iso)?$')
+      - homelab_pxe_proxmox_iso_url | length == 0 or homelab_pxe_proxmox_iso_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      homelab_pxe_enabled is true: homelab_pxe_interface must be an interface with an IPv4 address,
+      homelab_pxe_http_port a free port, homelab_pxe_iso_url an https URL ending in .iso, and
+      homelab_pxe_iso_sha256 empty or 64 lowercase hex digits. With homelab_pxe_proxmox_iso_url,
+      homelab_pxe_proxmox_iso_sha256 is required. At least one installer must be on.
+  when: homelab_pxe_enabled | bool

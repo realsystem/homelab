@@ -1,0 +1,17 @@
+---
+- name: Check the network boot service is running
+  ansible.builtin.command: systemctl is-active homelab-pxe.service  # noqa: command-instead-of-module (read-only)
+  changed_when: false
+  when: homelab_pxe_enabled | bool
+
+- name: Check the network boot menu is served
+  ansible.builtin.uri:
+    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/boot.ipxe"
+  when: homelab_pxe_enabled | bool
+
+- name: Check the Proxmox installer files are served
+  ansible.builtin.uri:
+    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/proxmox/{{ item }}"
+    method: HEAD
+  loop: [linux26, initrd.gz, proxmox.iso]
+  when: homelab_pxe_enabled | bool and homelab_pxe_proxmox_iso_url | length > 0

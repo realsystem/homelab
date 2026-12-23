@@ -1,0 +1,57 @@
+---
+# The Proxmox VE installer, interactive only (ADR 0029). Its initrd looks for /proxmox.iso, which
+# iPXE adds as a second initrd: the whole ISO is in the client's memory during the install.
+- name: Create the Proxmox directory
+  ansible.builtin.file:
+    path: "{{ pxe_proxmox_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the Proxmox VE ISO (about 2 GB) and verify it
+  ansible.builtin.get_url:
+    url: "{{ homelab_pxe_proxmox_iso_url }}"
+    dest: "{{ pxe_proxmox_dir }}/proxmox.iso"
+    checksum: "sha256:{{ homelab_pxe_proxmox_iso_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 60
+  register: pxe_proxmox_iso
+
+- name: Look for the extracted Proxmox files
+  ansible.builtin.stat:
+    path: "{{ pxe_proxmox_dir }}/{{ item }}"
+  loop: [linux26, initrd.gz]
+  register: pxe_proxmox_files
+
+- name: Extract the Proxmox kernel and initrd
+  when: >-
+    not ansible_check_mode
+    and (pxe_proxmox_iso is changed or not (pxe_proxmox_files.results | map(attribute='stat.exists') is all))
+  block:
+    - name: Take the installer kernel and initrd out of the ISO
+      community.general.iso_extract:
+        image: "{{ pxe_proxmox_dir }}/proxmox.iso"
+        dest: "{{ pxe_proxmox_dir }}"
+        files: [boot/linux26, boot/initrd.img]
+
+    # As Proxmox's own tool does for network boot: zstd does not work with a second initrd behind it.
+    - name: Repack the initrd as gzip
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          zstd -dcq --force initrd.img | gzip -1 > initrd.gz.new && mv initrd.gz.new initrd.gz
+        chdir: "{{ pxe_proxmox_dir }}"
+        executable: /bin/bash
+      changed_when: true
+
+- name: Make the Proxmox kernel and initrd readable by nginx
+  ansible.builtin.file:
+    path: "{{ pxe_proxmox_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [linux26, initrd.gz]
+  when: not ansible_check_mode

@@ -38,6 +38,8 @@ sudo dd if=/dev/sdX of=refind-4u.img bs=4M status=progress
 
 ## 1. Make the installer stick (on your own computer)
 
+Or boot the installer from the network and skip the stick: [RUNBOOKS](../RUNBOOKS.md#from-a-machine-that-is-not-the-homelab-server).
+
 Download `proxmox-ve_9.3-1.iso` from https://www.proxmox.com/en/downloads and compare:
 
 ```sh

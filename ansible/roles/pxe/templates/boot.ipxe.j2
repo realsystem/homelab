@@ -5,7 +5,13 @@ set base {{ pxe_base_url }}
 :menu
 menu Homelab network boot
 item --key l local   Boot from the local disk
+{% if homelab_pxe_ubuntu_enabled | bool %}
 item --key u ubuntu  Install Ubuntu Server (interactive)
+{% endif %}
+{% if homelab_pxe_proxmox_iso_url | length > 0 %}
+item --key p proxmox Install Proxmox VE (interactive, on this screen)
+item --key c pveserial Install Proxmox VE (interactive, on the serial console)
+{% endif %}
 item --key s shell   iPXE shell
 choose --default local --timeout {{ pxe_menu_timeout_ms }} target || goto local
 goto ${target}
@@ -15,11 +21,31 @@ goto ${target}
 :local
 exit 1
 
+{% if homelab_pxe_ubuntu_enabled | bool %}
 :ubuntu
 kernel ${base}/ubuntu/vmlinuz initrd=initrd ip=dhcp iso-url=${base}/ubuntu/{{ pxe_iso_name }} --- || goto failed
 initrd --name initrd ${base}/ubuntu/initrd || goto failed
 boot || goto failed
 
+{% endif %}
+{% if homelab_pxe_proxmox_iso_url | length > 0 %}
+# The kernel options are those of Proxmox's own network boot menu. Never add
+# proxmox-start-auto-installer: that one installs without asking (ADR 0029).
+:proxmox
+set tui vga=788
+goto pve
+
+:pveserial
+set tui console={{ homelab_pxe_serial_console }}
+goto pve
+
+:pve
+kernel ${base}/proxmox/linux26 ramdisk_size=16777216 rw quiet initrd=initrd.img splash=silent proxmox-tui-mode ${tui} || goto failed
+initrd --name initrd.img ${base}/proxmox/initrd.gz || goto failed
+initrd --name proxmox.iso ${base}/proxmox/proxmox.iso proxmox.iso || goto failed
+boot || goto failed
+
+{% endif %}
 :shell
 shell
 goto menu
