@@ -42,34 +42,29 @@ sudo poweroff
    or `disk_passthrough`. Size the fast disk to hold the old fast pool.
 3. `proxmox/orchestrate.sh template vms prep`. `prep` imports `bulk`.
 
-## 3. Protect the old data BEFORE the first deploy
+## 3. Put the old host configuration back BEFORE the first deploy
 
-Three jobs in the new system write where old data sits. In the server VM:
+In the server VM, restore `/etc/homelab/` from your copy (mode 0700, owner root); without it the
+deploy makes new site tokens and a new WireGuard key. Do not restore `/var/lib/homelab` or
+`/etc/netplan`.
 
-```sh
-# syncoid would fail against a target with unrelated snapshots
-sudo zfs rename bulk/replica/fast-k8s bulk/replica/fast-k8s-premigration
-# the first host backup runs rsync --delete over this directory
-sudo cp -a /bulk/backups/host /bulk/backups/host-premigration
-# new snapshots would age these out
-sudo cp -a /bulk/backups/etcd /bulk/backups/etcd-premigration
-```
-
-Restore `/etc/homelab/` from your copy (mode 0700, owner root). Do not restore
-`/var/lib/homelab` or `/etc/netplan`.
+The deploy then sets the old backups aside by itself before anything writes there (ADR 0026):
+`bulk/replica/fast-k8s-before-<date>`, `/bulk/backups/host-before-<date>` and
+`/bulk/backups/etcd-before-<date>`. **Check that your checkout has it:**
+`ls ansible/roles/protect/tasks/previous.yml`. If that file is missing, update first.
 
 ## 4. Deploy and restore data
 
 `proxmox/orchestrate.sh deploy kubeconfig`. Never set `HOMELAB_ALLOW_WIPE`.
 
 **All volumes come up empty, on both classes**, under new names. The old data is in
-`bulk/replica/fast-k8s-premigration/<old>` (fast) and `bulk/k8s/<old>` (bulk). Match
+`bulk/replica/fast-k8s-before-<date>/<old>` (fast) and `bulk/k8s/<old>` (bulk). Match
 claims with `pv.txt`. For each: scale the app to zero (suspend its Flux Kustomization so
 it stays there), then
 
 ```sh
-sudo zfs list -t snapshot -d 1 bulk/replica/fast-k8s-premigration/<old>
-sudo zfs send bulk/replica/fast-k8s-premigration/<old>@<newest> | sudo zfs receive -F fast/k8s/<new>
+sudo zfs list -t snapshot -d 1 bulk/replica/fast-k8s-before-<date>/<old>
+sudo zfs send bulk/replica/fast-k8s-before-<date>/<old>@<newest> | sudo zfs receive -F fast/k8s/<new>
 sudo zfs send bulk/k8s/<old>@premigration | sudo zfs receive -F bulk/k8s/<new>
 ```
 
@@ -93,4 +88,4 @@ with `k3s server --cluster-reset` and the old server token, but has not been tri
 Only if you kept the old disk: shut down the VM, power off, refit it (and the old boot
 stick if it had one), boot. Old Ubuntu finds its fast pool and
 etcd as they were. Then `sudo zpool import -f bulk`. The HDDs now include what the VM wrote;
-rename the `-premigration` replica back over the new one before replication runs.
+rename the set-aside replica back over the new one before replication runs.

@@ -61,7 +61,7 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 | `ansible/requirements.yml` | Unchanged | |
 | `ansible/playbooks/site.yml`, `check.yml`, `status.yml`, `drift.yml` | Unchanged | |
 | `ansible/playbooks/upgrade.yml` | Review | upgrades the server only; run `orchestrate.sh agents` after |
-| `ansible/playbooks/restore-drill.yml` | Review | should fail on the replica check until the first hourly replication |
+| `ansible/playbooks/restore-drill.yml` | Unchanged | needs a replica; the deploy takes the first one itself |
 | `roles/preflight/tasks/main.yml`, `defaults` | Unchanged | needs >= 30000 MB RAM: the server VM gets 49152 |
 | `roles/preflight/tasks/disks.yml` | Shim | finds the `homelab-fast` partition made by `guest-prep.yml` |
 | `roles/base/tasks/main.yml` | Shim | instance override `base_watchdog_modules: [i6300esb]` |
@@ -73,7 +73,7 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 | `roles/network/templates/wireguard.netplan.yaml.j2` | Review | unchanged; move the router's port forward to the VM address |
 | `roles/cluster/tasks/*`, `templates/*`, `defaults`, `handlers` | Unchanged | TLS SANs come from the drop-in |
 | `roles/gitops/*` | Unchanged | telemetry tokens live in `/etc/homelab/secrets`: restore them when migrating |
-| `roles/protect/*` | Unchanged | replica and host backup paths collide with old data: see MIGRATION |
+| `roles/protect/*` | Unchanged | on a rebuilt host it sets the old replica and backups aside first (ADR 0026) |
 | `roles/verify/*` | Unchanged | reused by `validate.sh` through `./deploy status` |
 | `collections/.../k3s/orchestration` roles `prereq`, `k3s_server` | Unchanged | |
 | same, role `k3s_agent` | Unchanged | called by `join-agents.yml` |
@@ -95,8 +95,8 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 |---|---|
 | NIC | SFP+ cards are installed in both servers. Confirm driver and link after install |
 | NVMe | Only in the 4U, started through the rEFInd USB stick with an NVMe driver ([INSTALL](INSTALL.md)) |
-| 1U disks | No NVMe: Proxmox and any VM disks there are on HDD, slow for etcd. Consider a SATA SSD |
-| RAM | `preflight` needs 30000 MB in the server VM: that does not fit comfortably on the 32 GB 4U |
+| 1U disks | No NVMe: VM disks on its HDD would break ADR 0002 and be slow for etcd. Needs an SSD: see [HOST](HOST.md#where-the-server-vm-goes) |
+| RAM | `preflight` needs 30000 MB in the server VM: that does not fit on the 32 GB 4U |
 | DS2246 | Its drives are often formatted with 520-byte sectors and need reformatting to 512 before ZFS can use them. Check yours |
 | Passthrough | Whether the SATA controller has its own IOMMU group is unknown until `20-passthrough.sh report` runs |
 

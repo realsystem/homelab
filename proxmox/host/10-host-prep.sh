@@ -41,16 +41,18 @@ fi
 
 driver="$(ethtool -i "$STORAGE_NIC" 2>/dev/null | awk '/^driver:/{print $2}' || true)"
 case "$driver" in
-  mlx4_en | mlx4_core) ;;
-  *) log "warning: $STORAGE_NIC uses driver '${driver:-unknown}', expected mlx4_en" ;;
+  "") log "warning: could not read the driver of $STORAGE_NIC; check the name with: ip -br link" ;;
+  *) log "$STORAGE_NIC uses driver $driver" ;;
 esac
 
+method=manual
+[ -z "${STORAGE_HOST_CIDR:-}" ] || method=static
 iface="auto $STORAGE_NIC
 iface $STORAGE_NIC inet manual
     mtu $STORAGE_MTU
 
 auto $STORAGE_BRIDGE
-iface $STORAGE_BRIDGE inet ${STORAGE_HOST_CIDR:+static}${STORAGE_HOST_CIDR:-manual}
+iface $STORAGE_BRIDGE inet $method
 ${STORAGE_HOST_CIDR:+    address $STORAGE_HOST_CIDR
 }    bridge-ports $STORAGE_NIC
     bridge-stp off
