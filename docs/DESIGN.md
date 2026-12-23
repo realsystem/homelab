@@ -181,6 +181,7 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Documentation | supersede, revisit, evidence tags, requirement ids | 0021 |
 | Alerts and dashboards | vmalert and Alertmanager to ntfy; provisioned Grafana | 0023, 0024 |
 | Hypervisor (proposed) | k3s in VMs on Proxmox VE | 0025 |
+| Network boot | opt-in proxy DHCP and iPXE on the host | 0028 |
 
 ## 8. Repository layout
 
@@ -188,7 +189,7 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 deploy                POSIX shim: installs Ansible, runs a playbook
 ansible.cfg           at the repo root so tools and CI find it
 ansible/              playbooks, roles (preflight, base, power, storage, network, cluster,
-                      gitops, protect, verify), inventory, vendored collections
+                      gitops, protect, pxe, verify), inventory, vendored collections
 clusters/home/        the Flux layers and their order
 platform/             layer contents, one directory per variant: openebs-zfs, storage-classes,
                       metallb, gateway, lan, exposure, cert-manager, telemetry,
@@ -196,7 +197,7 @@ platform/             layer contents, one directory per variant: openebs-zfs, st
                       nfs-storage (Proxmox only), components/
 proxmox/              optional: k3s in VMs on Proxmox VE
 lab/                  the platform in Docker
-tests/                alert rules, conformance, exposure, e2e fixtures, local simulator
+tests/                alert rules, conformance, exposure, network boot, e2e fixtures, local simulator
 docs/                 design, automation, config, runbooks, requirements, contracts/, adr/, proxmox/
 .github/              CI (pinned actions), Dependabot
 ```

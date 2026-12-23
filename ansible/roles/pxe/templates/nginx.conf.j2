@@ -1,0 +1,12 @@
+# Managed by Ansible (ADR 0028). Boot files only, read-only; the host firewall limits it to the LAN.
+server {
+	listen {{ homelab_pxe_http_port }};
+	server_name _;
+	root {{ pxe_http_dir }};
+	default_type application/octet-stream;
+	access_log /var/log/nginx/homelab-pxe.log;
+
+	location / {
+		try_files $uri =404;
+	}
+}

@@ -31,3 +31,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0025](0025-proxmox-vm-host.md) | k3s runs in VMs on Proxmox VE | proposed |
 | [0026](0026-recovery-that-works.md) | Recovery paths that hold: off-site scope, drill, set-aside, keep data when off | accepted |
 | [0027](0027-site-tokens-are-bound.md) | Site tokens bound to their site; longer stale-source watch | accepted |
+| [0028](0028-network-boot.md) | Opt-in network boot: proxy DHCP, iPXE, local disk as default | proposed |

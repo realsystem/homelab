@@ -1,0 +1,19 @@
+---
+# Leaves the packages and the downloaded ISO in place (docs/RUNBOOKS.md says how to remove them).
+- name: Look for an earlier network boot setup
+  ansible.builtin.stat:
+    path: /etc/systemd/system/homelab-pxe.service
+  register: pxe_unit
+
+- name: Stop the network boot service
+  ansible.builtin.systemd:
+    name: homelab-pxe
+    enabled: false
+    state: stopped
+  when: pxe_unit.stat.exists
+
+- name: Stop serving the boot files
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/homelab-pxe
+    state: absent
+  notify: Reload nginx

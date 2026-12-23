@@ -56,7 +56,7 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
       - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
@@ -143,6 +143,26 @@ jobs:
             [ -z "$loose" ] || { echo "$mode: Flux would delete data: $loose"; exit 1; }
             echo "$mode ok"
           done
+
+  # Network boot (ADR 0028): boots BIOS and UEFI virtual machines from the pxe role's configuration.
+  pxe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install tooling
+        run: |
+          pip install -r requirements-ci.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends 7zip busybox-static cpio curl dnsmasq-base \
+            genisoimage grub-common grub-efi-amd64-bin grub-pc-bin ipxe mtools nftables nginx ovmf \
+            qemu-system-x86 xorriso
+      - name: Boot from the network
+        timeout-minutes: 25
+        run: sudo env "PATH=$PATH" tests/pxe/run.sh
 
   # The lab (lab/lab.sh, Autonomy's lab contract): real k3s and Flux, the working tree of
   # this commit, every platform layer except the ZFS driver; then the verify checks.

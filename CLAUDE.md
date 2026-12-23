@@ -11,12 +11,13 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 - Lab (needs Docker; CI `e2e`): `lab/lab.sh up`, `lab/lab.sh verify`, `status`, `logs [k3s|flux|<app>]`, `down`, `reset`.
   Cannot run in a cloud session without Docker; CI runs it.
 - Conformance (CI `conformance`): see `tests/conformance/README.md` (Hurl against any endpoint).
+- Network boot (CI `pxe`): `sudo tests/pxe/run.sh` boots QEMU machines from the pxe role; no Docker needed.
 - Host (on the server only): `sudo ./deploy check|site|status|upgrade|drift|restore-drill`.
 
 ## Architecture
 - `deploy`: POSIX shim, installs ansible-core and git from apt, runs `ansible/playbooks/<verb>.yml`
   with `/etc/homelab/instance.yml` if present.
-- `ansible/roles`: preflight, base, power, storage, network, cluster, gitops, protect, verify.
+- `ansible/roles`: preflight, base, power, storage, network, cluster, gitops, protect, pxe, verify.
 - `clusters/home/platform.yaml`: Flux layers; `${HOMELAB_*}` from the `homelab-vars` ConfigMap pick each layer's variant.
 - `platform/<layer>/<variant>/`: layer contents; `platform/components/`: kustomize components apps include.
 - `tests/e2e/`: lab fixtures (OCI source, no ZFS); `tests/conformance/`: ingest contract tests.

@@ -128,6 +128,16 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_registry_cache_ip` | `10.43.200.50` | Fixed service address (inside k3s's default service range) |
 | `homelab_registry_cache_size` | `50Gi` | Cache volume on the `bulk` class |
 
+## Network boot (ADR 0028)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `homelab_pxe_enabled` | `false` | Offer a PXE menu with the Ubuntu Server installer to x86-64 machines on the LAN |
+| `homelab_pxe_interface` | interface of the default route | Must be on the same network segment as the clients. Clients are sent to this interface's own address, so it can be a second card |
+| `homelab_pxe_http_port` | `8069` | Serves the menu, kernel, initrd and ISO; open to that interface only |
+| `homelab_pxe_iso_url` | Ubuntu Server 26.04.1 | Installer ISO, `https://...iso`. Downloaded once, about 3 GB on the root disk |
+| `homelab_pxe_iso_sha256` | empty | Empty = verify against the `SHA256SUMS` file next to the ISO at download only. Set = the ISO on disk is also checked on every deploy and in the nightly drift check, and downloaded again if it differs |
+
 ## Telemetry sink (ADR 0022)
 
 | Variable | Default | Meaning |

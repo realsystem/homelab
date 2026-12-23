@@ -1,0 +1,18 @@
+# Managed by Ansible (ADR 0028). Proxy DHCP: the router keeps handing out addresses,
+# this only adds the boot information. No DNS.
+port=0
+interface={{ homelab_pxe_interface }}
+bind-interfaces
+dhcp-range={{ pxe_network }},proxy
+log-dhcp
+
+enable-tftp
+tftp-root={{ pxe_tftp_dir }}
+
+# Stage 1: firmware loads iPXE over TFTP. Stage 2: iPXE (it sends option 175) loads the menu over HTTP.
+dhcp-match=set:ipxe,175
+pxe-service=tag:!ipxe,x86PC,"iPXE (BIOS)",undionly.kpxe
+pxe-service=tag:!ipxe,BC_EFI,"iPXE (UEFI)",ipxe.efi
+pxe-service=tag:!ipxe,X86-64_EFI,"iPXE (UEFI)",ipxe.efi
+# The server address at the end is required: iPXE ignores a proxy reply without one.
+dhcp-boot=tag:ipxe,{{ pxe_base_url }}/boot.ipxe,,{{ homelab_pxe_address }}

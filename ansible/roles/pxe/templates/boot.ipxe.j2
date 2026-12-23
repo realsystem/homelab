@@ -1,0 +1,31 @@
+#!ipxe
+# Managed by Ansible (ADR 0028). The default is always the local disk.
+set base {{ pxe_base_url }}
+
+:menu
+menu Homelab network boot
+item --key l local   Boot from the local disk
+item --key u ubuntu  Install Ubuntu Server (interactive)
+item --key s shell   iPXE shell
+choose --default local --timeout {{ pxe_menu_timeout_ms }} target || goto local
+goto ${target}
+
+# exit 1: a plain exit tells UEFI firmware that booting worked, and it stops at its setup screen
+# instead of trying the next entry, the disk.
+:local
+exit 1
+
+:ubuntu
+kernel ${base}/ubuntu/vmlinuz initrd=initrd ip=dhcp iso-url=${base}/ubuntu/{{ pxe_iso_name }} --- || goto failed
+initrd --name initrd ${base}/ubuntu/initrd || goto failed
+boot || goto failed
+
+:shell
+shell
+goto menu
+
+:failed
+echo Boot failed. Returning to the menu.
+imgfree
+sleep 5
+goto menu

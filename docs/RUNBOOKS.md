@@ -217,6 +217,36 @@ The Gateway serves `*.<homelab_lan_domain>`. Add one wildcard record pointing at
 - Router without wildcard support: add one record per app.
 `home.arpa` is reserved for home networks and never conflicts with public names.
 
+## Network boot: install another machine
+
+**Turn it on.** Set `homelab_pxe_enabled: true` in `/etc/homelab/instance.yml`, then `sudo ./deploy`
+(the whole deploy: `--tags pxe` alone does not open the firewall). The first run downloads about 3 GB.
+Leave your router's DHCP settings alone.
+
+**Install a machine.**
+1. It needs an x86-64 CPU, a wired connection on the same network segment as the server, and at least
+   8 GB of RAM (the installer keeps the whole ISO in memory).
+2. In its firmware, turn Secure Boot off and enable network boot (IPv4 PXE).
+3. Start it once from the network (often F12) and press `u` in the menu within 15 seconds. Nothing is
+   erased until you confirm the disk in the Ubuntu installer. Otherwise it boots its own disk.
+4. Turn Secure Boot back on after the install if you use it.
+
+**It does not boot.** Run `journalctl -fu homelab-pxe` on the server and start the machine:
+
+| What you see | Cause |
+|---|---|
+| Nothing in the log | Different VLAN or subnet, wrong `homelab_pxe_interface`, or network boot is off in the firmware |
+| DHCP lines, no `sent ... ipxe.efi` or `undionly.kpxe` | Another device also sends boot information: remove next-server / options 66 and 67 on the router |
+| Left alone, a UEFI machine takes minutes to reach its disk | The firmware tries its other network entries first (IPv6, HTTP boot). Turn those off, or put the disk first and use the one-time boot menu to install |
+| File sent, then a security error on the machine | Secure Boot is on |
+| iPXE starts, no menu | `curl http://<server>:8069/boot.ipxe` from another machine; check `/var/log/nginx/homelab-pxe.log` |
+| Installer starts, then cannot find the ISO or runs out of memory | Not enough RAM |
+
+**New Ubuntu release.** Change `homelab_pxe_iso_url` and deploy, then delete the old ISO in
+`/srv/homelab-pxe/http/ubuntu/`.
+
+**Turn it off.** Set it to `false` and run `sudo ./deploy`. To free the space: `sudo rm -r /srv/homelab-pxe`.
+
 ## Trust the internal CA on your devices
 
 Export the root certificate:

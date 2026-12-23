@@ -1,0 +1,32 @@
+---
+# Renders the pxe role's templates and the firewall for tests/pxe/run.sh (which passes out=<dir>).
+- name: Render the network boot configuration
+  hosts: homelab
+  gather_facts: false
+  vars_files:
+    - ../../ansible/roles/network/defaults/main.yml
+    - ../../ansible/roles/pxe/defaults/main.yml
+    - vars.yml
+  tasks:
+    - name: Pretend to be a server with two network cards
+      ansible.builtin.set_fact:
+        srv0: {ipv4: {address: 192.0.2.10, network: 192.0.2.0}}
+        default_ipv4: {interface: wan0, address: 198.51.100.10}
+        cacheable: true
+
+    - name: Render
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../../ansible/roles/{{ item.role }}/templates/{{ item.src }}"
+        dest: "{{ out }}/{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - { role: pxe, src: dnsmasq.conf.j2, dest: dnsmasq.conf }
+        - { role: pxe, src: nginx.conf.j2, dest: site.conf }
+        - { role: pxe, src: boot.ipxe.j2, dest: http/boot.ipxe }
+        - { role: network, src: nftables.conf.j2, dest: nftables.conf }
+
+    - name: Take the kernel and initrd out of the test ISO, as the role does
+      community.general.iso_extract:
+        image: "{{ out }}/test.iso"
+        dest: "{{ out }}/http/ubuntu"
+        files: [casper/vmlinuz, casper/initrd]

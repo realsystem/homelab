@@ -1,0 +1,8 @@
+---
+# Test values: overrides the pxe and network role defaults in tests/pxe/render.yml.
+homelab_exposure: none
+homelab_pxe_enabled: true
+homelab_pxe_interface: srv0
+homelab_node_ip: 198.51.100.10         # the default-route card, not the boot network
+pxe_root: "{{ out }}"
+pxe_menu_timeout_ms: 8000
