@@ -6,7 +6,24 @@ Follow [INSTALL](INSTALL.md). 1U: ext4/LVM-thin on one HDD. 4U: ext4/LVM-thin on
 rEFInd USB stick. Change the BMC's default password and keep IPMI on a management network.
 No script here creates or destroys a data pool.
 
-Both nodes use `local-lvm` for VM disks.
+Both nodes have `local-lvm`. On the 1U that is the HDD: do not put the server VM on it.
+
+## Where the server VM goes
+
+It needs, on one node: about 48 GB of RAM (30 GB at the very least), **SSD or NVMe for etcd and
+the fast pool** (ADR 0002), and the four bulk disks.
+
+| Option | Needs | Verdict |
+|---|---|---|
+| 1U with a SATA SSD in a bay | an SSD of 400 GB or more, preferably with power-loss protection; one bay less for HDDs | simplest |
+| 1U with an NVMe adapter | a free slot beside the SFP+ card. It holds VM disks only, so it does not matter that the BIOS cannot boot from it | best, if it fits |
+| 4U on its NVMe | 64 GB of RAM or more, and the bulk disks in the 4U | good after a RAM upgrade |
+| 1U on the HDD | nothing | no: slow etcd, against ADR 0002 |
+
+For the 1U options: create a volume group with a thin pool on the new disk (node, Disks,
+LVM-Thin, Create), for example `ssd-lvm`, and set `vm_storage: ssd-lvm` on that node in the
+inventory. With fewer than four HDDs left for the bulk pool, set `homelab_bulk_disk_count` in
+`instance.yml` (an existing pool is imported whatever its size).
 
 ## Prepare each node
 

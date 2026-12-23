@@ -81,8 +81,7 @@ The target disk differs per server: sections 4 and 5.
 
 **An HDD is slow for this role.** If the k3s server VM runs on the 1U, etcd and the fast
 pool sit on that spinning disk. etcd waits for each write to reach the disk, so expect
-slow API responses and possible leader timeouts. A SATA SSD in a spare bay, added as a
-second Proxmox storage for VM disks, avoids this.
+slow API responses and possible leader timeouts. Options: [HOST](HOST.md#where-the-server-vm-goes).
 
 ## 5. 4U: system on NVMe, started by rEFInd
 

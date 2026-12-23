@@ -67,8 +67,8 @@ ssh-keygen -R <vm-address>
 proxmox/orchestrate.sh prep
 ```
 
-Then follow [MIGRATION](MIGRATION.md) steps 3 and 4: the same replica and backup
-collisions apply. Rebuild the template alone with
+Then follow [MIGRATION](MIGRATION.md) steps 3 and 4. The old host configuration is in
+`/bulk/backups/host/etc/homelab/`. Rebuild the template alone with
 `proxmox/template/build-template.sh --force k3s-cp-1`.
 
 ## Power

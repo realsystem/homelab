@@ -18,7 +18,7 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 
 | Tested offline | How |
 |---|---|
-| Inventory rules, dry runs, create/re-create/destroy guards, rebuild | `proxmox/tests/run.sh` with a stub `qm` |
+| Inventory rules, dry runs, create/re-create/destroy guards, rebuild, adding disks, storage bridge stanza | `proxmox/tests/run.sh` with a stub `qm` |
 | Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |
 
@@ -36,6 +36,7 @@ Treat the first run as a test on a system whose data is safe elsewhere.
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | VM rebuilt | `ssh-keygen -R <address>` after confirming you rebuilt it |
 | kubelet complains about swap or cgroups | swap re-enabled, or an old template | `swapon --show`; `stat -fc %T /sys/fs/cgroup` (expect `cgroup2fs`); re-run `./deploy` |
 | `modprobe zfs` fails | reduced cloud kernel | `prep` installs `linux-generic linux-modules-zfs-generic` and reboots; check `uname -r` |
+| `inventory invalid: ... bulk pool's disks` | neither `hostpci` nor `disk_passthrough` set | see HOST, "IOMMU"; the deploy cannot run without them |
 | `prep`: no disk with serial `hl-fast` | disk missing or serial not exposed | `lsblk -o NAME,SIZE,SERIAL`; `qm config <id>` |
 | Preflight: no room for the fast pool | partition missing | re-run `prep`; `ls -l /dev/disk/by-partlabel/` |
 | `zpool import`: pool was in use by another system | not exported on the old host or VM | confirm nothing else has it, then `zpool import -f bulk` |
@@ -44,4 +45,4 @@ Treat the first run as a test on a system whose data is safe elsewhere.
 | Worker never Ready | server firewall | patch 0001 and `homelab_cluster_allow_v4`; `sudo nft list set inet homelab cluster_v4` |
 | LAN address unreachable | Proxmox firewall filtering on the VM NIC | keep `firewall=0` on that NIC |
 | Large transfers stall, ping works | MTU mismatch | `ping -M do -s 8972`; lower to 1500 |
-| Heartbeat says backup stale after migration | replica target collision | see MIGRATION step 3 |
+| Heartbeat says backup stale after migration | replication failed | `journalctl -u homelab-replicate`; see MIGRATION step 3 |
