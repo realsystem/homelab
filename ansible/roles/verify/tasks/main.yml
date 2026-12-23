@@ -300,6 +300,22 @@
   register: verify_ingest
   when: homelab_telemetry_enabled | bool
 
+- name: Read every private Service
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Service
+    label_selectors: [homelab.io/expose=private]
+  register: verify_private
+
+- name: Assert no private Service has a NodePort (it would be open on the LAN)
+  ansible.builtin.assert:
+    that: item.spec.ports | selectattr('nodePort', 'defined') | list | length == 0
+    fail_msg: "Service {{ item.metadata.namespace }}/{{ item.metadata.name }} has a NodePort. Run: sudo ./deploy"
+    quiet: true
+  loop: "{{ verify_private.resources }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.metadata.name }}"
+
 - name: Summary
   ansible.builtin.debug:
     msg:

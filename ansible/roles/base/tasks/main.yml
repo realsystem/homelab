@@ -79,6 +79,7 @@
   loop:
     - { src: homelab-ntfy, dest: /usr/local/sbin/homelab-ntfy }
     - { src: homelab-heartbeat, dest: /usr/local/sbin/homelab-heartbeat }
+    - { src: homelab-volumes, dest: /usr/local/sbin/homelab-volumes }
     - { src: smartd-ntfy, dest: /etc/smartmontools/run.d/60homelab-ntfy }
 
 - name: Install the failure-notification unit (used via OnFailure=)

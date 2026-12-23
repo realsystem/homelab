@@ -80,7 +80,8 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 |---|---|---|
 | `homelab_heartbeat_url` | empty (off) | Push monitor URL on edge_server's off-site Uptime Kuma (ADR 0019): gets `status=up|down` with the reason. Other URLs are pinged only while healthy |
 | `homelab_heartbeat_interval` | `5min` | |
-| `homelab_ntfy_url` / `homelab_ntfy_topic` | empty (off) | ntfy server for failed units (backups, k3s, sanoid), SMART, UPS, ZFS events and Flux errors |
+| `homelab_ntfy_url` / `homelab_ntfy_topic` | empty (off) | ntfy server for failed units (backups, k3s, sanoid), SMART, UPS, ZFS events and Flux errors, and a self-check every 15 min (API, pools, telemetry sink, backup age) |
+| `homelab_pool_full_percent` | `85` | Heartbeat and self-check warn when a pool is fuller |
 | `homelab_freshness_replication_min` | `180` | Heartbeat withheld if the last replication is older (minutes) |
 | `homelab_freshness_host_backup_min` | `1560` | Same, host-config backup |
 | `homelab_freshness_etcd_min` | `480` | Same, newest etcd snapshot |
@@ -110,7 +111,10 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_offsite_repository` | empty | e.g. `rest:http://<host>:8000/homelab` (use `rest-server --append-only`) or `sftp:user@host:/path` |
 | `homelab_offsite_password` | empty | At least 16 characters, no single quotes. Keep a copy with your age key |
 | `homelab_offsite_env` | `{}` | Extra environment, e.g. S3 credentials |
-| `homelab_offsite_paths` | `/bulk/backups`, `/bulk/archive` | What is sent |
+| `homelab_offsite_paths` | `/bulk/backups`, `/bulk/archive`, `/bulk/mirror` | Directories sent |
+| `homelab_offsite_volumes` | `true` | Also send every app volume (telemetry included), from its newest snapshot. Set to `false` if the target or uplink is too small; then app data has no off-site copy |
+| `homelab_offsite_skip_namespaces` | `registry-cache`, `homelab-verify` | Namespaces whose volumes are not sent |
+| `homelab_offsite_prune` | `true` | Remove old snapshots weekly. Set to `false` for an append-only target, which refuses deletes, and prune there (RUNBOOKS.md) |
 | `homelab_offsite_calendar` | `*-*-* 01:30` | When |
 | `homelab_offsite_keep` | 7 daily, 5 weekly, 12 monthly | restic retention |
 
@@ -130,11 +134,13 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 |---|---|---|
 | `homelab_telemetry_enabled` | `false` | Run VictoriaMetrics behind vmauth in namespace `telemetry` |
 | `homelab_telemetry_sites` | `[]` | Site names (lowercase letters, digits, dashes). One bearer token per site is made on the first deploy in `/etc/homelab/secrets/telemetry/<site>.token`. Required when enabled |
+| `homelab_telemetry_unrestricted_sites` | `[]` | Sites whose token is not bound to its own site label (ADR 0027). Only for a client that forwards for several sites |
 | `homelab_telemetry_storage_class` | `fast` | Storage class of the TSDB volume |
 | `homelab_telemetry_size` | `100Gi` | TSDB volume size |
 | `homelab_telemetry_retention` | `1y` | VictoriaMetrics `-retentionPeriod` (a bare number means months) |
 | `homelab_telemetry_alerts_enabled` | `false` | Run vmalert and Alertmanager and alert when a source stops reporting (ADR 0023); sends to ntfy when `homelab_ntfy_url` and `_topic` are set |
 | `homelab_telemetry_stale_after` | `6h` | Silence longer than this counts as stopped (`30m`, `6h`, `1d`) |
+| `homelab_telemetry_watch_for` | `30d` | A silent source keeps alerting about this long (whole days), then is dropped with a resolved notice |
 | `homelab_telemetry_stale_for` | `10m` | The condition must hold this long before the alert fires |
 | `homelab_telemetry_offline` | `[]` | Windows when silence is expected: `[{from: "22:00", to: "06:00", tz: "Europe/Berlin"}]`; `tz` defaults to UTC; windows may wrap midnight |
 | `homelab_telemetry_grafana_enabled` | `false` | Run Grafana with the "Source health" dashboard (ADR 0024). At `https://grafana.<homelab_lan_domain>` when the LAN has a domain, otherwise cluster-only. User `admin`, password in `/etc/homelab/secrets/telemetry/_grafana.password` |

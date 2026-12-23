@@ -1,5 +1,7 @@
 # Written by the gitops role from homelab_telemetry_sites. One user per site; only the
 # ingest and read paths of the telemetry contract are routed (no admin or delete paths).
+# extra_label binds a token to its site: writes get that site label whatever the client sent,
+# and reads see only that site. Clients cannot override it (ADR 0027).
 users:
 {% for site in homelab_telemetry_sites %}
   - bearer_token: "{{ gitops_telemetry_tokens[site] }}"
@@ -14,5 +16,5 @@ users:
           - /api/v1/label/[^/]+/values
           - /api/v1/export
           - /internal/force_flush
-        url_prefix: http://victoria-metrics:8428
+        url_prefix: "http://victoria-metrics:8428{{ '' if site in homelab_telemetry_unrestricted_sites else '/?extra_label=site=' ~ site }}"
 {% endfor %}

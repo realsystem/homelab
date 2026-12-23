@@ -52,3 +52,34 @@
 
     - name: Bring the WireGuard interface up now
       ansible.builtin.meta: flush_handlers
+
+# ------------------------------------------------------------------ leaving a mode
+- name: Remove the WireGuard interface when the mode is off
+  when: homelab_exposure != 'wireguard'
+  block:
+    - name: Remove its netplan file (the key is kept)
+      ansible.builtin.file:
+        path: "/etc/netplan/60-homelab-{{ homelab_wg_interface }}.yaml"
+        state: absent
+      register: network_wg_removed
+
+    - name: Delete the interface
+      ansible.builtin.command: "ip link delete {{ homelab_wg_interface }}"
+      register: network_wg_deleted
+      changed_when: network_wg_deleted.rc == 0
+      failed_when: network_wg_deleted.rc != 0 and 'Cannot find device' not in network_wg_deleted.stderr
+      when: network_wg_removed is changed  # noqa no-handler
+
+# Not logged out automatically: it may be how you are connected right now.
+- name: Look for a Tailscale client that is no longer used
+  ansible.builtin.stat:
+    path: /usr/bin/tailscale
+  register: network_tailscale_client
+  when: homelab_exposure != 'tailscale'
+
+- name: Remind about the unused Tailscale client
+  ansible.builtin.debug:
+    msg: >-
+      homelab_exposure is {{ homelab_exposure }} but Tailscale is installed. The firewall admits only SSH
+      from it. To leave the tailnet: sudo tailscale logout && sudo systemctl disable --now tailscaled
+  when: homelab_exposure != 'tailscale' and network_tailscale_client.stat.exists

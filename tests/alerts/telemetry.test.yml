@@ -34,7 +34,7 @@ tests:
           - exp_labels: {severity: warning, site: a, node: n1, source: s1}
             exp_annotations:
               summary: "a/n1/s1 stopped reporting"
-              description: "No new data from a/n1/s1: the newest sample is 13h 15m 0s old."
+              description: "No new data from a/n1/s1: the newest sample is 13h 15m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."
 
   # A source that keeps reporting is never stale, even outside the window.
   - name: fresh source
@@ -74,7 +74,7 @@ tests:
           - exp_labels: {severity: warning, site: a, node: n1, source: s1}
             exp_annotations:
               summary: "a/n1/s1 stopped reporting"
-              description: "No new data from a/n1/s1: the newest sample is 14h 30m 0s old."
+              description: "No new data from a/n1/s1: the newest sample is 14h 30m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."
       - eval_time: 17h
         alertname: SourceStopped
         exp_alerts: []
@@ -94,7 +94,7 @@ tests:
           - exp_labels: {severity: warning, site: farm, node: pi, source: sensors}
             exp_annotations:
               summary: "farm/pi/sensors stopped reporting"
-              description: "No new data from farm/pi/sensors: the newest sample is 12h 10m 0s old."
+              description: "No new data from farm/pi/sensors: the newest sample is 12h 10m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."
       # 20:00 UTC: outside both windows; exactly one alert, not two.
       - eval_time: 20h
         alertname: SourceStopped
@@ -102,7 +102,7 @@ tests:
           - exp_labels: {severity: warning, site: farm, node: pi, source: sensors}
             exp_annotations:
               summary: "farm/pi/sensors stopped reporting"
-              description: "No new data from farm/pi/sensors: the newest sample is 19h 40m 0s old."
+              description: "No new data from farm/pi/sensors: the newest sample is 19h 40m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."
       # 23:00 UTC is 00:00 in Berlin: inside the window, the daily blackout, no alert.
       - eval_time: 23h
         alertname: SourceStopped
@@ -121,4 +121,4 @@ tests:
           - exp_labels: {severity: warning, site: lab, node: n, source: x}
             exp_annotations:
               summary: "lab/n/x stopped reporting"
-              description: "No new data from lab/n/x: the newest sample is 8h 40m 0s old."
+              description: "No new data from lab/n/x: the newest sample is 8h 40m 0s old. A source silent for good is dropped after about 30d, with a resolved notice."

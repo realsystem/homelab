@@ -10,6 +10,13 @@
     drill_dir: "/{{ homelab_pool_bulk }}/drill"
     drill_dataset: "{{ homelab_pool_bulk }}/drill"
     drill_replica: "{{ homelab_pool_bulk }}/replica/{{ homelab_pool_fast }}-k8s"
+    drill_source: "{{ homelab_pool_fast }}/k8s"
+    drill_day_ago: "{{ now().timestamp() | int - 86400 }}"
+    # Replicas of deleted volumes stay behind and stop getting new snapshots.
+    drill_orphans: >-
+      {{ drill_replica_sets.stdout_lines | default([])
+         | reject('in', drill_source_sets.stdout_lines | default([]) | map('split') | map('first')
+                        | map('regex_replace', '^' ~ (drill_source | regex_escape), drill_replica) | list) | list }}
     drill_host_backup: "/{{ homelab_pool_bulk }}/backups/host"
     drill_etcd_dir: "/{{ homelab_pool_bulk }}/backups/etcd"
     drill_report: []
@@ -17,22 +24,60 @@
     - name: Drill
       block:
         # -------------------------------------------------------- 1. replica of the fast pool
+        # Volumes younger than a day may not have been replicated yet.
+        - name: List the volumes that must have a replica
+          ansible.builtin.command: "zfs list -Hp -o name,creation -t filesystem -r {{ drill_source }}"
+          register: drill_source_sets
+          changed_when: false
+
         - name: List replicated volumes
           ansible.builtin.command: "zfs list -H -o name -t filesystem -r {{ drill_replica }}"
           register: drill_replica_sets
           changed_when: false
           failed_when: false
 
+        - name: Work out which volumes have no replica
+          ansible.builtin.set_fact:
+            drill_missing: >-
+              {%- set out = [] -%}
+              {%- for line in drill_source_sets.stdout_lines -%}
+                {%- set ds, created = line.split() -%}
+                {%- if ds != drill_source and created | int < drill_day_ago | int
+                       and (drill_replica ~ ds[drill_source | length:]) not in drill_replica_sets.stdout_lines -%}
+                  {%- set _ = out.append(ds) -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{ out }}
+
+        - name: Assert the replica exists and is complete
+          ansible.builtin.assert:
+            that:
+              - drill_replica_sets.rc == 0
+              - drill_missing | length == 0
+            fail_msg: >-
+              {{ 'There is no replica at ' ~ drill_replica if drill_replica_sets.rc != 0
+                 else 'Volumes without a replica: ' ~ drill_missing | join(', ') }}
+
         - name: Find the newest snapshot of each replicated volume
-          ansible.builtin.command: "zfs list -H -t snapshot -o name -s creation -d 1 {{ item }}"
+          ansible.builtin.command: "zfs list -Hp -t snapshot -o name,creation -s creation -d 1 {{ item }}"
           loop: "{{ drill_replica_sets.stdout_lines | reject('equalto', drill_replica) | list }}"
           register: drill_snaps
           changed_when: false
+          failed_when: drill_snaps.rc != 0 or drill_snaps.stdout_lines | length == 0
+
+        - name: Assert each replica is less than a day old
+          ansible.builtin.assert:
+            that: (item.stdout_lines | last).split()[1] | int > drill_day_ago | int
+            fail_msg: "The newest snapshot of {{ item.item }} is more than a day old."
+            quiet: true
+          loop: "{{ drill_snaps.results | rejectattr('item', 'in', drill_orphans) | list }}"
+          loop_control:
+            label: "{{ item.item }}"
 
         - name: Clone each newest snapshot read-only into the drill area
           ansible.builtin.command: >-
             zfs clone -o mountpoint={{ drill_dir }}/r{{ idx }} -o readonly=on
-            {{ item.stdout_lines | last }} {{ drill_dataset }}/r{{ idx }}
+            {{ (item.stdout_lines | last).split()[0] }} {{ drill_dataset }}/r{{ idx }}
           loop: "{{ drill_snaps.results | selectattr('stdout_lines', 'truthy') | list }}"
           loop_control:
             index_var: idx
@@ -120,9 +165,30 @@
             fail_msg: The age key restored from the off-site backup is missing or differs.
           when: homelab_offsite_enabled | bool
 
+        # The etcd snapshots and app volumes live in datasets of their own: check they made it.
+        - name: List what the off-site backup holds
+          ansible.builtin.shell: >-
+            set -a && . {{ homelab_state_dir }}/secrets/offsite.env && set +a &&
+            restic ls latest {{ drill_etcd_dir }}
+            {{ ('/run/homelab-volumes/' ~ homelab_pool_fast) if homelab_offsite_volumes | bool else '' }}
+          register: drill_offsite_ls
+          changed_when: false
+          when: homelab_offsite_enabled | bool
+          no_log: true
+
+        - name: Assert it holds etcd snapshots and app volumes
+          ansible.builtin.assert:
+            that:
+              - drill_offsite_ls.stdout is search('/etcd-snapshot-')
+              - >-
+                not (homelab_offsite_volumes | bool) or drill_replica_sets.stdout_lines | length < 2
+                or drill_offsite_ls.stdout is search('/run/homelab-volumes/' ~ homelab_pool_fast ~ '/.+')
+            fail_msg: The off-site backup has no etcd snapshots or no app volumes.
+          when: homelab_offsite_enabled | bool
+
         - name: Record the off-site result
           ansible.builtin.set_fact:
-            drill_report: "{{ drill_report + ['off-site: ' ~ ('age key restored and matches' if homelab_offsite_enabled | bool else 'not configured')] }}"
+            drill_report: "{{ drill_report + ['off-site: ' ~ ('age key restored and matches, etcd and volumes present' if homelab_offsite_enabled | bool else 'not configured')] }}"
 
         - name: Mark the drill as passed
           ansible.builtin.file:

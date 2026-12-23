@@ -35,6 +35,7 @@ homelab_lan_domain: lab.home.arpa
 # PLACEHOLDER: off-site backup (docs/HARDWARE.md item 4)
 # homelab_offsite_enabled: true
 # homelab_offsite_repository: rest:http://<offsite-box>:8000/homelab
+# homelab_offsite_prune: false   # for rest-server --append-only; prune on the target instead
 # homelab_offsite_password: "<long random password; keep a copy with your age key>"
 
 # PLACEHOLDER: registry mirror / Docker Hub login (avoids pull rate limits)

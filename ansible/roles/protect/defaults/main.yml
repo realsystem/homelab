@@ -3,6 +3,7 @@
 protect_host_paths:
   - "{{ homelab_state_dir }}/"
   - /etc/rancher/k3s/config.yaml
+  - /etc/rancher/k3s/config.yaml.d/
   - /var/lib/rancher/k3s/server/token
   - /etc/netplan/
   - /var/lib/homelab/
@@ -23,3 +24,12 @@ protect_mirrors: >-
   {{ [{'name': 'homelab', 'url': homelab_repo_url if homelab_repo_url | length > 0 else protect_origin.stdout | default('')}]
      | selectattr('url', 'truthy') | list
      + homelab_git_mirrors }}
+# Units to remove because their feature is off.
+protect_units_off: >-
+  {{ ([] if homelab_heartbeat_url | length > 0 else ['homelab-heartbeat.timer', 'homelab-heartbeat.service'])
+     + ([] if homelab_ntfy_url | length > 0 and homelab_ntfy_topic | length > 0
+        else ['homelab-selfcheck.timer', 'homelab-selfcheck.service'])
+     + ([] if homelab_offsite_enabled | bool
+        else ['homelab-offsite.timer', 'homelab-offsite.service', 'homelab-offsite-check.timer', 'homelab-offsite-check.service'])
+     + ([] if homelab_offsite_enabled | bool and homelab_offsite_prune | bool
+        else ['homelab-offsite-prune.timer', 'homelab-offsite-prune.service']) }}

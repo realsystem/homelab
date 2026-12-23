@@ -27,5 +27,6 @@ hurl --test \
   tests/conformance/ingest/*.hurl
 ```
 
+A site token stores and reads only its own site (TI-007), whatever `site` the suite sends.
 The suite writes series named `conformance_*` with `site="conformance"`; delete them after
 a run against a production sink if you want a clean database.

@@ -42,6 +42,23 @@
   no_log: true
 
 # ------------------------------------------------------------ Flux
+# Downloaded once per version and kept with the git mirrors, so a re-deploy does not need GitHub.
+- name: Create the directory for downloaded manifests
+  ansible.builtin.file:
+    path: "{{ gitops_flux_manifest | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the Flux manifest
+  ansible.builtin.get_url:
+    url: "{{ gitops_flux_install_url }}"
+    dest: "{{ gitops_flux_manifest }}"
+    force: false
+    timeout: 60
+    mode: "0644"
+
 - name: Install the Flux controllers
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
@@ -50,7 +67,7 @@
     server_side_apply:
       field_manager: homelab-bootstrap
       force_conflicts: true
-    definition: "{{ lookup('ansible.builtin.url', gitops_flux_install_url, split_lines=false) | from_yaml_all | select | list }}"
+    definition: "{{ lookup('ansible.builtin.file', gitops_flux_manifest) | from_yaml_all | select | list }}"
 
 # Creating Flux objects right after their CRDs can race API discovery.
 - name: Wait for the Flux CRDs to be established
@@ -382,6 +399,34 @@
       type: Ready
       status: "True"
     wait_timeout: "{{ gitops_converge_timeout }}"
+
+# ------------------------------------------------------------ no NodePorts on private Services
+# The manifests ask for none, but Kubernetes keeps ports it handed out before that setting.
+- name: Read the private Services
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Service
+    label_selectors: [homelab.io/expose=private]
+  register: gitops_private_services
+
+- name: Release NodePorts left on private Services
+  kubernetes.core.k8s_json_patch:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    kind: Service
+    namespace: "{{ item.metadata.namespace }}"
+    name: "{{ item.metadata.name }}"
+    patch: >-
+      {%- set ops = [] -%}
+      {%- for port in item.spec.ports if port.nodePort is defined -%}
+        {%- set _ = ops.append({'op': 'remove', 'path': '/spec/ports/' ~ (item.spec.ports.index(port)) ~ '/nodePort'}) -%}
+      {%- endfor -%}
+      {{ ops }}
+  loop: "{{ gitops_private_services.resources }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.metadata.name }}"
+  when:
+    - not (item.spec.allocateLoadBalancerNodePorts | default(true))
+    - item.spec.ports | selectattr('nodePort', 'defined') | list | length > 0
 
 # ------------------------------------------------------------ registry cache (ADR 0016)
 # Only now that the cache is Ready is containerd pointed at it (k3s restarts once).

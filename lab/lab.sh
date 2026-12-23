@@ -124,6 +124,10 @@ cmd_up() {
     url_map:
       - src_paths: [/api/v1/write, /write, /api/v1/query, /api/v1/query_range, /api/v1/series, /api/v1/labels, '/api/v1/label/[^/]+/values', /api/v1/export, /internal/force_flush]
         url_prefix: http://victoria-metrics:8428
+  - bearer_token: \"$(cat "$STATE/telemetry.token")-a\"
+    url_prefix: http://victoria-metrics:8428/?extra_label=site=lab-a
+  - bearer_token: \"$(cat "$STATE/telemetry.token")-b\"
+    url_prefix: http://victoria-metrics:8428/?extra_label=site=lab-b
 " | kc apply -f - >/dev/null
   # Stale-source alerts (ADR 0023): the host renders these from homelab_telemetry_*; the lab uses
   # a fixed rule (the expression itself is covered by tests/alerts) with no wait before firing.
@@ -322,6 +326,24 @@ EOF
   kc -n telemetry wait pod/routes --for=jsonpath='{.status.phase}'=Succeeded --timeout=90s >/dev/null \
     || { kc -n telemetry logs routes || true; die "an admin path is reachable through the ingest port"; }
 
+  check "telemetry: the ingest Service has no NodePort (it would be open on the LAN)"
+  [ -z "$(kc -n telemetry get svc ingest -o jsonpath='{.spec.ports[*].nodePort}')" ] || die "ingest has a NodePort"
+
+  check "telemetry: a site's token cannot read another site or write in its name (TI-007)"
+  kc -n telemetry delete pod isolation --ignore-not-found >/dev/null
+  kc -n telemetry run isolation --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    set -e; u=http://ingest:8427
+    curl -sf -H 'Authorization: Bearer $token-b' \$u/write --data-binary 'iso,site=lab-b,node=n,source=s value=2'
+    curl -sf -H 'Authorization: Bearer $token-a' \$u/write --data-binary 'iso,site=lab-b,node=spoof,source=s value=1'
+    curl -sf -X POST -H 'Authorization: Bearer $token' \$u/internal/force_flush; sleep 2
+    get() { curl -g -sf -H \"Authorization: Bearer \$1\" \"\$u/api/v1/export?match[]=iso_value\$2\"; }
+    hidden() { if grep -q \"\$1\"; then echo \"leaked: \$1\"; exit 1; fi; }
+    get $token-a '' > /tmp/a; get $token-a '&extra_label=site=lab-b' > /tmp/a2; get $token-b '' > /tmp/b
+    grep -q lab-a /tmp/a; grep -q lab-b /tmp/b
+    hidden lab-b < /tmp/a; hidden lab-b < /tmp/a2; hidden spoof < /tmp/b" >/dev/null
+  kc -n telemetry wait pod/isolation --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s >/dev/null \
+    || { kc -n telemetry logs isolation || true; die "site tokens are not isolated"; }
+
   check "telemetry: data survives a restart of the TSDB"
   kc -n telemetry rollout restart deploy/victoria-metrics >/dev/null
   kc -n telemetry rollout status deploy/victoria-metrics --timeout=180s >/dev/null
@@ -365,6 +387,25 @@ stale_probe,site=lab-live,node=n1,source=probe value=1 \$new\" &&
     || { kc -n telemetry logs grafana-check || true; die "Grafana did not come up healthy"; }
   [ "$("${curl[@]}" -s -o /dev/null -w '%{http_code}' --cacert /ca.crt --resolve "grafana.$HOMELAB_LAN_DOMAIN:443:$HOMELAB_GATEWAY_IP" \
     "https://grafana.$HOMELAB_LAN_DOMAIN/login")" = 200 ] || die "Grafana is not served through the Gateway"
+
+  check "telemetry: turning the layer off keeps the data, turning it on again finds it (ADR 0026)"
+  local volume; volume="$(kc -n telemetry get pvc victoria-metrics -o jsonpath='{.spec.volumeName}')"
+  kc -n flux-system patch configmap homelab-vars --type=merge -p '{"data":{"HOMELAB_TELEMETRY":"disabled"}}' >/dev/null
+  flux reconcile kustomization homelab -n flux-system --timeout=5m >/dev/null 2>&1 || true
+  wait_for 300 "the sink to be removed" sh -c "! docker exec $NODE kubectl -n telemetry get deploy victoria-metrics"
+  [ "$(kc -n telemetry get pvc victoria-metrics -o jsonpath='{.spec.volumeName}{.metadata.deletionTimestamp}')" = "$volume" ] \
+    || die "turning telemetry off removed its volume"
+  kc -n flux-system patch configmap homelab-vars --type=merge -p '{"data":{"HOMELAB_TELEMETRY":"wireguard"}}' >/dev/null
+  flux reconcile kustomization homelab -n flux-system --timeout=5m >/dev/null 2>&1 || true
+  wait_for 300 "the sink to come back" docker exec "$NODE" kubectl -n telemetry get deploy victoria-metrics vmauth
+  kc -n telemetry rollout status deploy/victoria-metrics --timeout=180s >/dev/null
+  kc -n telemetry rollout status deploy/vmauth --timeout=180s >/dev/null
+  kc -n telemetry delete pod persist --ignore-not-found >/dev/null
+  kc -n telemetry run persist --restart=Never --image="$CURL_IMAGE" --command -- sh -c "
+    curl -g -sf --retry 10 --retry-all-errors --retry-delay 3 -H 'Authorization: Bearer $token' \
+      'http://ingest:8427/api/v1/export?match[]=conformance_backfill_value' | grep -q '\"values\":\[1,2,3\]'" >/dev/null
+  kc -n telemetry wait pod/persist --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s >/dev/null \
+    || { kc -n telemetry logs persist || true; die "the data is gone after turning telemetry off and on"; }
 
   check "priority classes exist"
   kc get priorityclass homelab-platform homelab-ingest homelab-batch >/dev/null

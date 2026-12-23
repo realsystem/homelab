@@ -11,11 +11,12 @@ the default pool names (`fast`, `bulk`).
 | Snapshots of both pools | on each dataset (sanoid) | 36 hourly, 30 daily, 3 monthly | ntfy on failure |
 | etcd (cluster state) | `/bulk/backups/etcd` | every 6 h | heartbeat withheld after 8 h |
 | Host config, age key, k3s token, instance.yml | `/bulk/backups/host` | daily | heartbeat withheld after 26 h; ntfy on failure |
-| Off-site (restic, when enabled) | your target | daily 01:30, read-back check Sundays | heartbeat withheld after 26 h; ntfy on failure |
+| Off-site (restic, when enabled): the rows above, archives, git mirrors and app volumes | your target | daily 01:30, read-back check Sundays | heartbeat withheld after 26 h; ntfy on failure |
 | Git mirrors (this repo and listed ones) | `/bulk/mirror/*.git` | hourly | ntfy on failure |
 | Deploy manifest (commit, versions, modes) | `/var/lib/homelab/deployed.json`, copied into host and off-site backups | every deploy | |
 | Desired state | this Git repo | every commit | |
 
+Which claim owns which volume: `/var/lib/homelab/volumes.txt` (also in the host backup).
 Keep off the box: the age key, `instance.yml`, and the off-site password.
 
 Check status any time: `systemctl list-timers 'homelab-*'` and
@@ -61,24 +62,28 @@ The receiver is the Uptime Kuma from `edge_server/ops/monitor` (no second monito
    `zfs rollback fast/k8s/<pvc>@pre-upgrade-<time>` (app scaled to zero). Restore etcd with
    `k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` (k3s stopped first).
 
-## Rebuild without GitHub (ADR 0016)
+## When GitHub or a registry is unreachable (ADR 0016, 0026)
 
-The deploy needs only the Ubuntu archive and this repo; collections are vendored.
+**Re-deploying the running host works.** Preflight reports what it cannot reach and goes on; the
+Flux manifest is kept in `/bulk/mirror/artifacts/`. A new `k3s_version` still needs a download.
+
+**A new or wiped machine cannot be built without them.** It downloads the k3s installer and
+binary, the Flux manifest, Helm charts and container images. The mirror keeps your repository
+safe, not those. If GitHub is gone for good:
 1. Get the repo from the mirror: from the old bulk pool (`zpool import bulk`, then
    `git clone /bulk/mirror/homelab.git`) or from the off-site backup
-   (`restic restore latest --include /bulk/mirror`).
-2. Run the deploy from that checkout. Flux still needs a reachable source for the cluster
-   layers: until GitHub is back, point `homelab_repo_url` at any git host you can reach.
+   (`restic restore latest --target /root/restore --include /bulk/mirror`).
+2. Push it to any https git host you can reach and set `homelab_repo_url` to it.
 
 ## Yearly full restore drill (manual)
 
 Proves the 4-hour target. On spare hardware (or a VM with four extra disks):
 1. Start a timer. Install Ubuntu as in the README.
-2. Restore `/bulk/backups` from the off-site copy; take `instance.yml` and the age key from
-   your other machine.
-3. `./deploy`, then restore app data (vmrestore, replica snapshots).
-4. Check: Flux layers Ready, apps answer, the heartbeat arrives at the monitor.
-5. Note the time taken and anything missing here.
+2. Follow "The whole box is gone" below, with `instance.yml` and the age key from your
+   other machine. Use a copy of the off-site repository, or set `homelab_offsite_enabled: false`,
+   so the drill does not write to the real one.
+3. Check: Flux layers Ready, apps answer, the heartbeat arrives at the monitor.
+4. Note the time taken and anything missing here.
 
 ## A disk in the bulk pool failed
 
@@ -105,28 +110,82 @@ each resilver). With `autoexpand=on` the pair grows after the second replacement
 
 ## The NVMe died
 
+The bulk pool survives on the HDDs, with a replica at most an hour old.
 1. Replace the NVMe, reinstall Ubuntu (same layout as the README), clone the repo.
-2. Put `instance.yml` back in `/etc/homelab/` (from your other machine, or from
-   `/bulk/backups/host/etc/homelab/` once the bulk pool is imported).
-3. `sudo zpool import bulk` (the bulk pool survives on the HDDs).
-4. `sudo HOMELAB_AGE_KEY_FILE=/path/to/age.key ./deploy`. This recreates the fast
-   pool and the cluster, and Flux redeploys everything from Git. Volumes come up
-   empty.
-5. Restore each app's data: for the TSDB use `vmrestore` from its backup; for
-   others, scale the app to zero and copy from the newest replica snapshot into
-   the app's new volume dataset, e.g.
-   `zfs send bulk/replica/fast-k8s/<old-pvc>@<snap> | zfs receive -F fast/k8s/<new-pvc>`
-   (new volumes get new names; match them by namespace and claim name).
+2. `sudo apt install zfsutils-linux rsync && sudo zpool import bulk` (add `-f` if it says the pool
+   was last used by another system).
+3. **Put the old host configuration back before deploying.** It holds the age key, instance
+   values, site tokens and WireGuard key; without it the deploy makes new ones:
+   `sudo rsync -a /bulk/backups/host/etc/homelab/ /etc/homelab/`
+   Give the machine its old hostname.
+4. `sudo ./deploy`. It recreates the fast pool and the cluster, and Flux redeploys everything.
+   It first sets the old backups aside, with the date: `bulk/replica/fast-k8s-before-<date>`,
+   `/bulk/backups/host-before-<date>` and `etcd-before-<date>`. Volumes come up empty, **on both
+   pools**, under new names.
+5. Put the data back, one volume at a time (next section). The replica is the source for `fast`
+   volumes. The old `bulk` volumes are still in `bulk/k8s`.
+6. When everything is back, delete what was set aside and the old `bulk/k8s` volumes.
+
+## Put a volume's data back
+
+Works for every app, including VictoriaMetrics and Grafana.
+1. Old name: `grep <claim> /bulk/backups/host-before-<date>/var/lib/homelab/volumes.txt`.
+   New name: `sudo k3s kubectl get pv | grep <claim>`.
+2. Stop the app and keep Flux from starting it:
+   `sudo k3s kubectl -n flux-system patch kustomization <layer> --type=merge -p '{"spec":{"suspend":true}}'`,
+   then `sudo k3s kubectl -n <namespace> scale deploy/<app> --replicas=0`.
+   For telemetry the layer is `telemetry` and the app `victoria-metrics`.
+3. From a ZFS replica or snapshot:
+   ```
+   sudo zfs list -t snapshot -d 1 -s creation <old-dataset>          # the last one is the newest
+   sudo zfs list -H -t snapshot -o name -d 1 fast/k8s/<new> | xargs -r -n1 sudo zfs destroy
+   sudo zfs send <old-dataset>@<newest> | sudo zfs receive -F fast/k8s/<new>
+   ```
+   The second line removes snapshots of the *new, empty* volume; check the name twice.
+   From files restored by restic:
+   ```
+   sudo mkdir -p /mnt/new && sudo mount -t zfs fast/k8s/<new> /mnt/new
+   sudo rsync -aHAX --delete <restore-dir>/run/homelab-volumes/fast/<old>/ /mnt/new/
+   sudo umount /mnt/new
+   ```
+4. Resume: the same patch with `"suspend":false`. Flux scales the app up again.
 
 ## The whole box is gone (fire, theft, ransomware)
 
 Needs the off-site backup and the three things you keep elsewhere (age key,
-`instance.yml`, off-site password).
-1. Build a new box as in the README.
-2. Restore the backups: `restic -r <repo> snapshots`, then
-   `restic -r <repo> restore latest --target /` (restores `/bulk/backups`, `/bulk/archive`).
-3. Run `./deploy`; Flux redeploys from Git; restore app data from `/bulk/backups`
-   (app-level backups such as vmbackup write there).
+`instance.yml`, off-site password). In `instance.yml` set `homelab_offsite_enabled: false`
+until the restore is done, so the new box does not add snapshots meanwhile.
+1. Build a new box as in the README, up to and including the clone. Do not deploy yet.
+2. `sudo apt install restic`, set `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` in a root shell, run
+   `restic snapshots` and note the **id** of the last good one.
+3. Host configuration first (the bulk pool does not exist yet, so not into `/bulk`):
+   ```
+   restic restore <id> --target /root/restore --include /bulk/backups/host
+   rsync -a /root/restore/bulk/backups/host/etc/homelab/ /etc/homelab/
+   ```
+   Then put your edited `instance.yml` in `/etc/homelab/`.
+4. `./deploy`. This creates both pools and the cluster.
+5. Everything else, now that there is room: `restic restore <id> --target /bulk/archive/restore`.
+   Move back what belongs in `/bulk/archive`; put app data back as in "Put a volume's data back".
+6. Set `homelab_offsite_enabled: true`, `./deploy`, then `./deploy restore-drill`.
+
+## Off-site: prune an append-only target
+
+An append-only `rest-server` refuses deletes, which is the point: this box cannot destroy its own
+backups. Set `homelab_offsite_prune: false` and run on the target now and then, against the
+repository directory:
+`restic -r /path/to/repo forget --prune --group-by host,tags --tag homelab --keep-daily 7 --keep-weekly 5 --keep-monthly 12`
+
+## Turn a feature off
+
+- **Telemetry, alerts, Grafana:** set the variable to `false` and run `./deploy`. The programs go,
+  the volumes stay, and turning it on again picks them up. To delete the data for good:
+  `sudo k3s kubectl -n telemetry delete pvc victoria-metrics grafana`.
+  **Run one deploy with a version that has ADR 0026 before turning telemetry off;** older
+  versions delete the data.
+- **Heartbeat, off-site backup, WireGuard:** `./deploy` removes their timers, stored credentials
+  or interface (the WireGuard key stays). If you are connected over WireGuard, this cuts you off.
+- **Tailscale:** the deploy only reminds you, because it may be your way in.
 
 ## A bad change broke an app
 
