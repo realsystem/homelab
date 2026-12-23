@@ -1,6 +1,6 @@
 # 0006: VictoriaMetrics single-node as the TSDB
 
-Status: proposed (from the requirements; no deviation)
+Status: accepted (from the requirements; no deviation)
 
 ## Decision
 VictoriaMetrics single-node on the `fast` class, with Prometheus remote-write

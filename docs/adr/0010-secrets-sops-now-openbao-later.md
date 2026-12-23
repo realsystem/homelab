@@ -1,6 +1,6 @@
 # 0010: Secrets: SOPS with age now, OpenBao optional later, not HashiCorp Vault
 
-Status: proposed
+Status: accepted
 Relates to: 0004, 0008
 
 ## Context

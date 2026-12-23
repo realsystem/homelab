@@ -10,7 +10,7 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 
 | Id | Requirement | P | Proven by | Ev. |
 |---|---|---|---|---|
-| HL-001 | One command takes a fresh Ubuntu install to the full platform, with no questions mid-run | M | `./deploy` (hardware run pending) | [A] |
+| HL-001 | One command takes a fresh Ubuntu install to the full platform, with no questions mid-run | M | `./deploy`: run on the server; a rebuild from blank has not been repeated | [A] |
 | HL-002 | Re-running the deploy changes nothing on a converged host | M | `homelab-drift` nightly `--check` | [V] |
 | HL-003 | The deploy never needs Ansible Galaxy; collections are vendored and match their published checksums | M | CI `lint`: vendored-collections step | [V] |
 | HL-004 | Disks holding data are never erased without explicit consent | M | preflight disk checks (simulated) | [V] |

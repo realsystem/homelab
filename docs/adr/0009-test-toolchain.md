@@ -1,6 +1,6 @@
 # 0009: Ready-made test tooling
 
-Status: proposed
+Status: accepted
 
 ## Decision
 - `ansible-lint`, `yamllint`, syntax-check and check mode for Ansible.

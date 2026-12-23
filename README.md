@@ -6,7 +6,7 @@ Server 26.04 LTS), including a reusable telemetry ingest module.
 Status: deployed and running on the real server (k3s, ZFS pools, Flux layers, LAN
 Gateway, telemetry sink with alerts). Verified in CI (lint, manifests, a Docker lab with
 real k3s and Flux, the ingest conformance suite) and by real deploys. Grafana, off-site
-backup, UPS and the watchdog are not yet run on hardware. See
+backup, UPS, the watchdog, upgrades and the restore drill are not yet run on hardware. See
 [AUTOMATION.md](docs/AUTOMATION.md) section 12 for exactly what is verified.
 
 ## Quickstart
@@ -65,14 +65,13 @@ Then `sudo ./deploy`. VictoriaMetrics sits behind vmauth (only the ingest and re
 are routed), tokens live in `/etc/homelab/secrets/telemetry/`, never in Git. Offline
 windows and per-source thresholds for the alerts are in [CONFIG](docs/CONFIG.md); how to
 connect a site, rotate a token, read the alerts and log in to Grafana is in
-[RUNBOOKS](docs/RUNBOOKS.md). Not built yet: backups of the store, client templates,
-MQTT.
+[RUNBOOKS](docs/RUNBOOKS.md). Not built yet: client templates, MQTT.
 
 | Command | Does |
 |---|---|
 | `./deploy check` | read-only preflight |
 | `./deploy` | full bootstrap, idempotent |
-| `./deploy status` | health report |
+| `./deploy status` | health report (writes and removes a small test volume in each class) |
 | `./deploy upgrade` | upgrade k3s to the pinned version; rolls back and alerts on failure |
 | `./deploy drift` | read-only check that the host matches the repo (also nightly) |
 | `./deploy restore-drill` | restore every backup into scratch space and check it (also quarterly) |

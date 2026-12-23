@@ -1,6 +1,6 @@
 # 0004: Flux for GitOps, SOPS with age for secrets
 
-Status: proposed
+Status: accepted
 
 ## Decision
 Flux reconciles `platform/` and `clusters/home/` from this repo. Secrets are
