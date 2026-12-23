@@ -1,7 +1,8 @@
 # Runbooks
 
-Status: written from the design; not yet exercised on hardware. Commands assume
-the default pool names (`fast`, `bulk`).
+Status: the platform is deployed on the server, but the recovery procedures here (rebuild,
+upgrade rollback, off-site restore, disk replacement) have **not been exercised on it**. Commands
+assume the default pool names (`fast`, `bulk`).
 
 ## Where backups are
 
@@ -237,7 +238,7 @@ The ntfy alert names the failed step. Run it by hand to see details:
 
 ## Nothing is arriving (no-data triage)
 
-To be written with the telemetry module.
+See "Telemetry sink: connect a site, rotate a token, check data", last paragraph.
 
 ## Stale-source alert: "stopped reporting"
 
