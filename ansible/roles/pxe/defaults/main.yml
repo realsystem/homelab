@@ -5,6 +5,7 @@ pxe_tftp_dir: "{{ pxe_root }}/tftp"
 pxe_http_dir: "{{ pxe_root }}/http"
 pxe_menu_timeout_ms: 15000              # then the client boots its own disk
 pxe_proxmox_dir: "{{ pxe_http_dir }}/proxmox"
+pxe_truenas_dir: "{{ pxe_http_dir }}/truenas"
 pxe_iso_name: "{{ homelab_pxe_iso_url | basename }}"
 pxe_iso_sums_url: "{{ homelab_pxe_iso_url | dirname }}/SHA256SUMS"
 pxe_base_url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}"

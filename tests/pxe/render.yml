@@ -36,3 +36,9 @@
         image: "{{ out }}/http/proxmox/proxmox.iso"
         dest: "{{ out }}/http/proxmox"
         files: [boot/linux26, boot/initrd.img]
+
+    - name: Take the kernel and initrd out of the TrueNAS test ISO, as the role does
+      community.general.iso_extract:
+        image: "{{ out }}/http/truenas/truenas.iso"
+        dest: "{{ out }}/http/truenas"
+        files: [vmlinuz, initrd.img]

@@ -1,0 +1,45 @@
+---
+# The TrueNAS installer, interactive only (ADR 0030). Its initrd (Debian live-boot) fetches the whole
+# ISO over HTTP into memory.
+- name: Create the TrueNAS directory
+  ansible.builtin.file:
+    path: "{{ pxe_truenas_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the TrueNAS ISO (about 2 GB) and verify it
+  ansible.builtin.get_url:
+    url: "{{ homelab_pxe_truenas_iso_url }}"
+    dest: "{{ pxe_truenas_dir }}/truenas.iso"
+    checksum: "sha256:{{ homelab_pxe_truenas_iso_sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+    timeout: 60
+  register: pxe_truenas_iso
+
+- name: Take the TrueNAS installer kernel and initrd out of the ISO
+  community.general.iso_extract:
+    image: "{{ pxe_truenas_dir }}/truenas.iso"
+    dest: "{{ pxe_truenas_dir }}"
+    files: [vmlinuz, initrd.img]
+  when: pxe_truenas_iso is not changed or not ansible_check_mode
+
+- name: Make the TrueNAS kernel and initrd readable by nginx
+  ansible.builtin.file:
+    path: "{{ pxe_truenas_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [vmlinuz, initrd.img]
+  when: pxe_truenas_iso is not changed or not ansible_check_mode
+
+- name: Publish the hook that shows the fetched ISO to the installer
+  ansible.builtin.copy:
+    src: truenas-live-bottom
+    dest: "{{ pxe_truenas_dir }}/live-bottom"
+    owner: root
+    group: root
+    mode: "0644"

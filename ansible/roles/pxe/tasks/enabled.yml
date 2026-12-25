@@ -38,6 +38,10 @@
   ansible.builtin.include_tasks: proxmox.yml
   when: homelab_pxe_proxmox_iso_url | length > 0
 
+- name: Prepare the TrueNAS installer
+  ansible.builtin.include_tasks: truenas.yml
+  when: homelab_pxe_truenas_iso_url | length > 0
+
 - name: Write the boot menu
   ansible.builtin.template:
     src: boot.ipxe.j2

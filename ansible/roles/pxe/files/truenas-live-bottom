@@ -1,0 +1,3 @@
+# Sourced by the initramfs of the TrueNAS installer, after it has fetched the ISO into memory (ADR 0030).
+# The installer expects its media at /cdrom but looks for it on drives only, not on a fetched ISO.
+ln -s /run/live/medium "${rootmnt}/cdrom"
