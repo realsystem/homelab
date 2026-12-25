@@ -14,7 +14,8 @@ case "$cmd" in
   status) [ -f "$f" ] || exit 2; if [ -f "$f.run" ]; then echo "status: running"; else echo "status: stopped"; fi ;;
   config) cat "$f" ;;
   clone) new="$1"; printf 'name: %s\nscsi0: local-lvm:vm-%s-disk-0,size=3584M\n' "$3" "$new" > "$MOCK_STATE/$new.conf" ;;
-  create) echo "name: tmpl" > "$f" ;;
+  create) echo "name: tmpl" > "$f"
+    while [ $# -gt 1 ]; do set_key "${1#--}" "$2"; shift 2; done ;;
   set) while [ $# -gt 0 ]; do set_key "${1#--}" "$2"; shift 2; done ;;
   template) set_key template 1 ;;
   start) : > "$f.run" ;;

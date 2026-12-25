@@ -35,3 +35,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0029](0029-proxmox-over-network-boot.md) | Proxmox VE in the network boot menu; `./deploy pxe-server` for another machine | proposed |
 | [0030](0030-truenas-in-network-boot.md) | TrueNAS in the network boot menu | proposed |
 | [0031](0031-backup-shelf.md) | Backup shelf behind the TrueNAS VM, powered only during backups | proposed |
+| [0032](0032-truenas-by-script.md) | The TrueNAS VM and the shelf's settings are made by scripts | proposed |

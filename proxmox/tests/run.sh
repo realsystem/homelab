@@ -67,6 +67,8 @@ grep -qx 'iface vmbr10 inet static' <<<"$(bridge STORAGE_HOST_CIDR=10.0.0.1/24)"
 grep -qx '    address 10.0.0.1/24' <<<"$(bridge STORAGE_HOST_CIDR=10.0.0.1/24)" || fail "bridge address"
 grep -qx 'iface vmbr10 inet manual' <<<"$(bridge)" || fail "bridge without an address"
 pass "storage bridge stanza"
+grep -q 'iface\|ifreload' <<<"$(bridge STORAGE_NIC=)" && fail "touches the network without STORAGE_NIC"
+pass "host preparation without a storage NIC leaves the network alone"
 
 vm destroy k3s-cp-1 >/dev/null 2>&1 && fail "destroy without --yes"
 vm destroy k3s-cp-1 --yes >/dev/null 2>&1 && fail "destroy of a protected VM"

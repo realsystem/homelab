@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run as root on each Proxmox node. Packages, storage bridge, VPI port type, BMC policy.
 # Does not edit vmbr0 (the installer made it) and does not touch the boot loader.
+# Without STORAGE_NIC (one bond under vmbr0) it leaves the network alone.
 # Usage: 10-host-prep.sh [--dry-run]
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../lib/common.sh
@@ -10,7 +11,6 @@ if [ "${1:-}" = "--dry-run" ]; then DRY_RUN=1; fi
 
 STORAGE_BRIDGE="${STORAGE_BRIDGE:-vmbr10}"
 STORAGE_MTU="${STORAGE_MTU:-9000}"
-[ -n "${STORAGE_NIC:-}" ] || die "set STORAGE_NIC in proxmox/.env (see: ip -br link)"
 
 # write_file PATH CONTENT: only when different. Returns 1 if nothing changed.
 write_file() {
@@ -23,7 +23,7 @@ write_file() {
 }
 
 missing=""
-for p in ipmitool ethtool driverctl python3-yaml jq; do
+for p in ipmitool ethtool driverctl python3-yaml jq snmp; do
   dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
 done
 if [ -n "$missing" ]; then
@@ -39,6 +39,8 @@ if [ "${MLX4_FORCE_ETH:-0}" = 1 ]; then
   fi
 fi
 
+storage_bridge() {
+local driver method iface
 driver="$(ethtool -i "$STORAGE_NIC" 2>/dev/null | awk '/^driver:/{print $2}' || true)"
 case "$driver" in
   "") log "warning: could not read the driver of $STORAGE_NIC; check the name with: ip -br link" ;;
@@ -70,6 +72,8 @@ grep -qE '^source /etc/network/interfaces.d/\*' /etc/network/interfaces 2>/dev/n
 if write_file "/etc/network/interfaces.d/$STORAGE_BRIDGE" "$iface"; then
   run ifreload -a
 fi
+}
+if [ -n "${STORAGE_NIC:-}" ]; then storage_bridge; else log "STORAGE_NIC is empty: no storage bridge"; fi
 
 if [ "${MANAGE_BMC_POWER_POLICY:-1}" = 1 ] && [ -e /dev/ipmi0 ]; then
   grep -q 'Power Restore Policy *: *always-on' <<<"$(ipmitool chassis status)" \
@@ -77,4 +81,5 @@ if [ "${MANAGE_BMC_POWER_POLICY:-1}" = 1 ] && [ -e /dev/ipmi0 ]; then
 fi
 
 grep -qw 'iommu=pt' /proc/cmdline || log "note: add iommu=pt to the kernel command line (docs/proxmox/HOST.md)"
-log "done. Check jumbo frames from here: ping -M do -s $((STORAGE_MTU - 28)) <peer>"
+[ -z "${STORAGE_NIC:-}" ] || log "check jumbo frames from here: ping -M do -s $((STORAGE_MTU - 28)) <peer>"
+log "done"

@@ -2,6 +2,7 @@
 # Stand-in for ssh to a TrueNAS VM. State lives in $MOCK_STATE/nas:
 #   db (pool state known to TrueNAS, or missing), imported (exists = in zpool list),
 #   found (states import_find reports, one per call, the last one repeats),
+#   disks.json, snaps.json (setup.sh), starting (exists = still booting),
 #   tasks.json, scan.json, fail (API methods that fail), down (exists = no answer).
 set -euo pipefail
 s="$MOCK_STATE/nas"
@@ -29,7 +30,27 @@ case "$1" in
     echo "[{\"name\":\"other\",\"guid\":\"1\",\"status\":\"ONLINE\"},{\"name\":\"shelf\",\"guid\":\"42\",\"status\":\"$st\"}]" ;;
   pool.import_pool) head -n 1 "$s/found" > "$s/db"; : > "$s/imported"; echo True ;;
   pool.export) if [ ! -e "$s/stuck" ]; then rm -f "$s/db" "$s/imported"; fi; echo null ;;
-  replication.query) cat "$s/tasks.json" ;;
-  replication.run | pool.scrub.scrub) echo null ;;
+  system.ready) if [ -e "$s/starting" ]; then rm "$s/starting"; echo False; else echo True; fi ;;
+  systemdataset.config) echo "{\"pool\":\"$(cat "$s/sysds" 2>/dev/null || echo tank)\"}" ;;
+  disk.details) cat "$s/disks.json" ;;
+  pool.create) echo ONLINE > "$s/db" ;;
+  pool.snapshottask.query)
+    # A started snapshot is finished one question later, as on the real system.
+    if [ -e "$s/snapping" ]; then
+      if [ -s "$s/snapping" ]; then
+        jq -c --argjson st "$(cat "$s/snapresult" 2>/dev/null || echo '{"state":"FINISHED"}')" '.[0].state = $st + {datetime: 2}' "$s/snaps.json" > "$s/t"
+        mv "$s/t" "$s/snaps.json"; rm "$s/snapping"
+      else echo asked > "$s/snapping"; fi
+    fi
+    cat "$s/snaps.json" 2>/dev/null || echo '[]' ;;
+  pool.snapshottask.create) jq -c '[. + {id: 5}]' <<<"$2" > "$s/snaps.json" ;;
+  replication.create) jq -c --argjson n "$2" '. + [$n + {id: 9}]' "$s/tasks.json" > "$s/t"; mv "$s/t" "$s/tasks.json" ;;
+  pool.snapshottask.run) : > "$s/snapping"; echo null ;;
+  replication.query)
+    if [ -n "${2:-}" ]; then jq -c --argjson f "$2" 'map(select(.target_dataset == $f[0][2]))' "$s/tasks.json"
+    else cat "$s/tasks.json"; fi ;;
+  replication.run) # replaces a snapshot that is still waiting
+    if [ -e "$s/snapping" ]; then echo "mock: no snapshot to replicate" >&2; exit 1; fi; echo null ;;
+  pool.scrub.scrub) echo null ;;
   *) exit 1 ;;
 esac

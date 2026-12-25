@@ -195,6 +195,7 @@ The installer supports autoinstall; not needed for the first deploy.
 | Shell | `shellcheck` | CI `lint` |
 | Proxmox layer | `proxmox/tests/run.sh` with a stub `qm` | CI `lint` |
 | Backup shelf | `proxmox/tests/shelf.sh` with a stub TrueNAS and PDU | CI `lint` |
+| TrueNAS VM and setup | `proxmox/tests/truenas.sh` with a stub `qm` and TrueNAS | CI `lint` |
 | Manifests | `kubectl kustomize`, `flux envsubst`, `kubeconform` | CI `manifests` |
 | Alert rules | `vmalert-tool unittest` | CI `manifests` |
 | Cluster behaviour | `lab/lab.sh`: k3s and Flux in Docker | CI `e2e` |
@@ -239,7 +240,8 @@ saying why.
 | ZFS pools, k3s, Flux layers, LAN Gateway and the telemetry sink with alerts, on the server | deployed and running (README; fixes from the first real deploy are in #6) |
 | Upgrade with rollback, restore drill, a rebuild, off-site backup, UPS, hardware watchdog, external heartbeat, signed tags | **not run on hardware** |
 | Proxmox layer (`proxmox/`) | offline tests with a stub `qm`; **not run on Proxmox** |
-| Backup shelf (`proxmox/truenas/shelf.sh`) | offline tests with a stub TrueNAS API and PDU; **not run against a real TrueNAS, PDU or shelf** |
+| TrueNAS VM, pool, tasks and timer (`proxmox/truenas/vm.sh`, `setup.sh`, `install.sh`) | offline tests with stubs; on 2026-12-24 on real hardware: `vm.sh` found the existing VM and controllers and changed nothing, `setup.sh pool` made a mirror and refused a disk with partitions; **not run**: `vm.sh create`, `setup.sh tasks` and `install.sh` beyond `--dry-run` |
+| Backup shelf (`proxmox/truenas/shelf.sh`) | offline tests with a stub TrueNAS API and PDU; on 2026-12-24 and 25 on a real TrueNAS 25.10.10 with a DS2246, two SSDs, an AP7930 PDU and 1 GB of test data: power on and off, import, snapshot, replication, export, refusal with an open file, restore with matching checksums; scrub; **not run**: a full-size backup, timer, notification |
 | Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; deployed on the server |
 | Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; deployed on the server |
 | Grafana (provisioned datasource and "Source health" dashboard, Gateway route) | manifests validated in CI; lab `verify` checks health, the datasource, the dashboard, login required, and the Gateway route; not run on the server |
