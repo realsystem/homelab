@@ -247,6 +247,30 @@ Leave your router's DHCP settings alone.
 
 **Turn it off.** Set it to `false` and run `sudo ./deploy`. To free the space: `sudo rm -r /srv/homelab-pxe`.
 
+### From a machine that is not the homelab server
+
+Needed when the homelab servers themselves are to be installed (ADR 0029). The machine runs Ubuntu
+26.04 and stays on. It gets network boot and nothing else.
+
+1. Put a checkout of this repository on it, and the settings in `/etc/homelab/instance.yml`:
+
+   ```
+   homelab_pxe_enabled: true
+   homelab_pxe_ubuntu_enabled: false
+   homelab_pxe_proxmox_iso_url: https://enterprise.proxmox.com/iso/proxmox-ve_9.3-1.iso
+   homelab_pxe_proxmox_iso_sha256: cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36
+   ```
+2. **`sudo ./deploy pxe-server`**, never plain `./deploy`: that builds the k3s server.
+3. In its own firewall open UDP 67, 69 and 4011 and TCP 8069 on that interface. Rules by source address
+   are not enough for port 67: a client asks before it has an address.
+
+**Install Proxmox.** As above, but press `p` (screen) or `c` (serial console) in the menu, and follow
+[INSTALL](proxmox/INSTALL.md) from section 2. Pull the trays of all data disks first. The machine needs
+more than 8 GB of RAM: with 7 GB the installer stops with "No space left on device".
+
+With a BMC nobody has to stand at the server: `ipmitool ... chassis bootdev pxe options=efiboot`, then
+`chassis power on`, boots it from the network once. The menu and entry `c` appear on the serial console.
+
 ## Trust the internal CA on your devices
 
 Export the root certificate:

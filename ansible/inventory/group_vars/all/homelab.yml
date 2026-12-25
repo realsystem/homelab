@@ -197,14 +197,22 @@ homelab_ts_oauth_client_id: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_I
 homelab_ts_oauth_client_secret: "{{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') }}"
 
 # --- Network boot for other machines (ADR 0028) ---------------------------------
-# PXE menu with the Ubuntu installer. Works next to your router's DHCP server.
+# PXE menu with interactive installers. Works next to your router's DHCP server.
 homelab_pxe_enabled: false
 homelab_pxe_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"   # must be on the clients' LAN
-# Derived, do not set: this host's address on that interface, which clients are sent to.
-homelab_pxe_address: "{{ ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4.address }}"
+# Derived, do not set: this host's address on that interface, which clients are sent to. An interface
+# can have several; the one the default route uses is the machine's own.
+homelab_pxe_ipv4: >-
+  {{ ansible_facts['default_ipv4'] if homelab_pxe_interface == ansible_facts['default_ipv4']['interface']
+  else ansible_facts[homelab_pxe_interface | regex_replace('[^A-Za-z0-9_]', '_')].ipv4 }}
+homelab_pxe_address: "{{ homelab_pxe_ipv4.address }}"
 homelab_pxe_http_port: 8069
 homelab_pxe_iso_url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
 homelab_pxe_iso_sha256: ""              # empty = check against SHA256SUMS next to the ISO
+homelab_pxe_ubuntu_enabled: true
+homelab_pxe_proxmox_iso_url: ""         # set it to offer the Proxmox VE installer (ADR 0029)
+homelab_pxe_proxmox_iso_sha256: ""      # required with the URL
+homelab_pxe_serial_console: ttyS0,115200   # for the serial installer entry
 
 # --- Cluster ----------------------------------------------------------------
 k3s_version: v1.36.7+k3s1               # name required by the k3s-io collection

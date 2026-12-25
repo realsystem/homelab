@@ -73,7 +73,7 @@ a role with its own tag, so `--tags storage` re-runs only that stage.
 | 5 | gitops | install Flux, load your age key into it, publish `homelab-vars`, apply the `GitRepository` and `Kustomization` for `clusters/home` |
 | 6 | converge | Ansible waits until Flux reports every layer Ready: storage, storage-classes, metallb, gateway, lan, exposure, then the enabled modules |
 | 7 | protect | replication `fast` -> `bulk`, daily host-config backup, heartbeat to another device, ZFS events to ntfy (systemd units) |
-| 8 | pxe | off by default; network boot for other machines (ADR 0028) |
+| 8 | pxe | off by default; network boot for other machines (ADR 0028, 0029) |
 | 9 | verify | assertions in section 7, then print a summary: what is up, keys, the manual follow-ups |
 
 Stage 6 is where Flux does the work; Ansible only waits and asserts.
@@ -241,7 +241,7 @@ saying why.
 | Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; deployed on the server |
 | Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; deployed on the server |
 | Grafana (provisioned datasource and "Source health" dashboard, Gateway route) | manifests validated in CI; lab `verify` checks health, the datasource, the dashboard, login required, and the Gateway route; not run on the server |
-| Network boot (pxe role) | CI job `pxe` renders the role's dnsmasq, nginx, menu and firewall files and boots QEMU machines from them (BIOS and UEFI, server with two network cards) with a stand-in ISO; an untouched machine reaches its own disk; **not run**: the role's tasks on a host, the ISO download, the real Ubuntu installer, physical network cards |
+| Network boot (pxe role) | CI job `pxe` renders the role's dnsmasq, nginx, menu and firewall files and boots QEMU machines from them (BIOS and UEFI, server with two network cards) with stand-in Ubuntu and Proxmox ISOs; an untouched machine reaches its own disk; by hand on 2026-12-23: `./deploy pxe-server` on a real host (second run changed nothing), and the real Proxmox VE 9.3 installer up to its license screen, on a VM and on a physical UEFI server (entry `c`); **not run**: a complete Proxmox install over the network, entry `p`, the real Ubuntu installer |
 | Telemetry: MQTT, client templates | not implemented yet |
 
 **Placeholder: host-layer test in a VM.** Planned: a CI job that boots an Ubuntu 26.04
