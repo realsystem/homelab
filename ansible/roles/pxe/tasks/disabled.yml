@@ -12,6 +12,18 @@
     state: stopped
   when: pxe_unit.stat.exists
 
+- name: Look for the unattended install watcher
+  ansible.builtin.stat:
+    path: /etc/systemd/system/homelab-pxe-oneshot.path
+  register: pxe_auto_unit
+
+- name: Stop the unattended install watcher
+  ansible.builtin.systemd:
+    name: homelab-pxe-oneshot.path
+    enabled: false
+    state: stopped
+  when: pxe_auto_unit.stat.exists
+
 - name: Stop serving the boot files
   ansible.builtin.file:
     path: /etc/nginx/sites-enabled/homelab-pxe

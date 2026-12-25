@@ -1,0 +1,25 @@
+#!/bin/bash
+# Usage: homelab-pxe-oneshot DIR LOG [MAX-AGE-SECONDS]
+# Runs while DIR holds files. Removes each one after its first complete download (seen in nginx's LOG) or
+# when it gets too old, so that an unattended install starts once and never on a later boot (ADR 0033).
+set -u
+dir="$1" log="$2" max="${3:-1800}"
+declare -A from=()
+size() { stat -c %s "$log" 2>/dev/null || echo 0; }
+shopt -s nullglob dotglob
+while files=("$dir"/*) && [ "${#files[@]}" -gt 0 ]; do
+  now=$(date +%s)
+  for f in "${files[@]}"; do
+    n="${f##*/}"
+    born=$(stat -c %Y "$f" 2>/dev/null) || continue
+    key="$n $born"
+    [ -n "${from[$key]:-}" ] || from[$key]=$(size)
+    [ "$(size)" -ge "${from[$key]}" ] || from[$key]=0 # the log was rotated
+    if tail -c "+$((from[$key] + 1))" "$log" 2>/dev/null | grep -qF -e "\"GET /auto/$n HTTP/1.1\" 200 " -e "\"POST /auto/$n HTTP/1.1\" 200 "; then
+      rm -f -- "$f"; echo "$n: fetched, removed"
+    elif [ $((now - born)) -gt "$max" ]; then
+      rm -f -- "$f"; echo "$n: not fetched in time, removed"
+    fi
+  done
+  sleep 1
+done

@@ -1,0 +1,9 @@
+# Managed by Ansible (ADR 0033).
+[Unit]
+Description=Watch for machines armed for an unattended install
+
+[Path]
+DirectoryNotEmpty={{ pxe_auto_dir }}
+
+[Install]
+WantedBy=multi-user.target

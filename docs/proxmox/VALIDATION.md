@@ -20,6 +20,7 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 |---|---|
 | Inventory rules, dry runs, create/re-create/destroy guards, rebuild, adding disks, storage bridge stanza | `proxmox/tests/run.sh` with a stub `qm` |
 | Backup shelf: order of steps, no power cut unless exported, waiting for disks, failures | `proxmox/tests/shelf.sh` with a stub TrueNAS and PDU |
+| Unattended rebuild: erases only a named disk, no secret on the boot server, TrueNAS only on a single empty disk | `proxmox/tests/rebuild.sh` with stubs; CI `pxe`: an armed machine installs once, its next boot is normal |
 | TrueNAS VM, pool, tasks and timer: only listed unused disks, nothing existing changed | `proxmox/tests/truenas.sh` with stubs |
 | Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |

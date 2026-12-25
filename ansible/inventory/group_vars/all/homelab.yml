@@ -215,6 +215,7 @@ homelab_pxe_proxmox_iso_sha256: ""      # required with the URL
 homelab_pxe_truenas_iso_url: ""         # set it to offer the TrueNAS installer (ADR 0030)
 homelab_pxe_truenas_iso_sha256: ""      # required with the URL
 homelab_pxe_serial_console: ttyS0,115200   # for the serial installer entries
+homelab_pxe_auto_operator: ""           # set to a user of this host = that user may arm unattended installs (ADR 0033)
 
 # --- Cluster ----------------------------------------------------------------
 k3s_version: v1.36.7+k3s1               # name required by the k3s-io collection

@@ -1,0 +1,83 @@
+---
+# Unattended installs (ADR 0033). Nothing here installs by itself: a machine is offered an installer only
+# while a file with its MAC address lies in pxe_auto_dir, and that file is removed after one download.
+- name: Install the tool that adds a file to an ISO
+  ansible.builtin.apt:
+    name: xorriso
+    state: present
+
+- name: Create the directory for armed machines
+  ansible.builtin.file:
+    path: "{{ pxe_auto_dir }}"
+    state: directory
+    owner: "{{ homelab_pxe_auto_operator }}"
+    group: root
+    mode: "0755"
+
+- name: Write where the Proxmox installer asks for its answers
+  ansible.builtin.template:
+    src: auto-installer-mode.toml.j2
+    dest: "{{ pxe_conf_dir }}/auto-installer-mode.toml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pxe_auto_mode
+  when: homelab_pxe_proxmox_iso_url | length > 0
+
+- name: Look for the unattended Proxmox ISO
+  ansible.builtin.stat:
+    path: "{{ pxe_proxmox_dir }}/proxmox-auto.iso"
+    get_checksum: false
+  register: pxe_auto_iso
+  when: homelab_pxe_proxmox_iso_url | length > 0
+
+# What "proxmox-auto-install-assistant prepare-iso --fetch-from http" does. A second copy, so that the
+# interactive entry keeps using the ISO as published.
+- name: Build the unattended Proxmox ISO
+  ansible.builtin.shell:
+    cmd: >-
+      set -e;
+      cp proxmox.iso proxmox-auto.iso.new;
+      xorriso -boot_image any keep -dev proxmox-auto.iso.new
+      -map {{ pxe_conf_dir }}/auto-installer-mode.toml /auto-installer-mode.toml;
+      chmod 0644 proxmox-auto.iso.new;
+      mv proxmox-auto.iso.new proxmox-auto.iso
+    chdir: "{{ pxe_proxmox_dir }}"
+  changed_when: true
+  when:
+    - homelab_pxe_proxmox_iso_url | length > 0
+    - not ansible_check_mode
+    - pxe_proxmox_iso is changed or pxe_auto_mode is changed or not pxe_auto_iso.stat.exists
+
+- name: Write the unattended boot scripts
+  ansible.builtin.template:
+    src: "{{ item }}.ipxe.j2"
+    dest: "{{ pxe_http_dir }}/{{ item }}.ipxe"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [auto-proxmox, auto-truenas]
+
+- name: Install the script that disarms
+  ansible.builtin.copy:
+    src: homelab-pxe-oneshot
+    dest: /usr/local/sbin/homelab-pxe-oneshot
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the units that disarm
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [homelab-pxe-oneshot.service, homelab-pxe-oneshot.path]
+
+- name: Watch for armed machines
+  ansible.builtin.systemd:
+    name: homelab-pxe-oneshot.path
+    daemon_reload: true
+    enabled: true
+    state: started

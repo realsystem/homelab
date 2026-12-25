@@ -2,6 +2,11 @@
 # Managed by Ansible (ADR 0028). The default is always the local disk.
 set base {{ pxe_base_url }}
 
+{% if homelab_pxe_auto_operator | length > 0 %}
+# Only a machine that was armed for this one boot has a file here (ADR 0033).
+chain --autofree ${base}/auto/${netX/mac:hexhyp}.ipxe ||
+
+{% endif %}
 :menu
 menu Homelab network boot
 item --key l local   Boot from the local disk
@@ -34,7 +39,7 @@ boot || goto failed
 {% endif %}
 {% if homelab_pxe_proxmox_iso_url | length > 0 %}
 # The kernel options are those of Proxmox's own network boot menu. Never add
-# proxmox-start-auto-installer: that one installs without asking (ADR 0029).
+# proxmox-start-auto-installer here: that one installs without asking (ADR 0033).
 :proxmox
 set tui vga=788
 goto pve

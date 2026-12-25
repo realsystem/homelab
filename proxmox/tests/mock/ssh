@@ -19,19 +19,24 @@ echo "$*" >> "$MOCK_STATE/calls"
 if grep -qxF "$1" "$s/fail" 2>/dev/null; then echo "mock: $1 failed" >&2; exit 1; fi
 case "$1" in
   pool.query)
+    if [[ "${2:-}" == *'"tank"'* ]]; then # the main pool, for "setup.sh import"
+      if [ -e "$s/main" ]; then echo '[{"id": 1, "name": "tank"}]'; else echo '[]'; fi; exit 0
+    fi
     [ -e "$s/db" ] || { echo '[]'; exit 0; }
     jq -cn --arg st "$(cat "$s/db")" --slurpfile scan "$s/scan.json" \
       '[{id: 7, name: "shelf", status: $st, healthy: ($st == "ONLINE"), scan: $scan[0]}]' ;;
   pool.import_find)
+    if [ -e "$s/pools.json" ]; then cat "$s/pools.json"; exit 0; fi
     [ -s "$s/found" ] || { echo '[]'; exit 0; }
     st="$(head -n 1 "$s/found")"
     if [ "$(wc -l < "$s/found")" -gt 1 ]; then sed -i 1d "$s/found"; fi
     if [ "$st" = none ]; then echo '[]'; exit 0; fi
     echo "[{\"name\":\"other\",\"guid\":\"1\",\"status\":\"ONLINE\"},{\"name\":\"shelf\",\"guid\":\"42\",\"status\":\"$st\"}]" ;;
-  pool.import_pool) head -n 1 "$s/found" > "$s/db"; : > "$s/imported"; echo True ;;
+  pool.import_pool) if [ -e "$s/pools.json" ]; then : > "$s/main"; exit 0; fi; head -n 1 "$s/found" > "$s/db"; : > "$s/imported"; echo True ;;
   pool.export) if [ ! -e "$s/stuck" ]; then rm -f "$s/db" "$s/imported"; fi; echo null ;;
   system.ready) if [ -e "$s/starting" ]; then rm "$s/starting"; echo False; else echo True; fi ;;
   systemdataset.config) echo "{\"pool\":\"$(cat "$s/sysds" 2>/dev/null || echo tank)\"}" ;;
+  systemdataset.update) jq -r .pool <<<"$2" > "$s/sysds" ;;
   disk.details) cat "$s/disks.json" ;;
   pool.create) echo ONLINE > "$s/db" ;;
   pool.snapshottask.query)

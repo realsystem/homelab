@@ -4,7 +4,7 @@ Proxmox VE runs on the metal. k3s runs in VMs built from an Ubuntu 26.04 cloud i
 Inside the server VM the repository's own `./deploy` runs as before. Nothing here
 replaces an Ansible role or a Flux layer.
 
-**Status: not yet run on Proxmox or on the hardware.** See
+**Status:** `rebuild/`, `truenas/` and `host/00`, `10` and `20` have run on real hardware; the k3s VMs have not. See
 [what was and was not tested](../docs/proxmox/VALIDATION.md#what-has-been-tested).
 
 ## Read first
@@ -15,6 +15,7 @@ replaces an Ansible role or a Flux layer.
 | [MIGRATION](../docs/proxmox/MIGRATION.md) | **Before touching the running server** |
 | [INSTALL](../docs/proxmox/INSTALL.md) | Installing Proxmox, including the 4U's rEFInd boot |
 | [HOST](../docs/proxmox/HOST.md) | Preparing the nodes |
+| [REBUILD](../docs/proxmox/REBUILD.md) | Wiping a node and getting it back unattended, with TrueNAS and its data pool |
 | [OPERATIONS](../docs/proxmox/OPERATIONS.md) | Storage, backup, upgrade, power |
 | [SHELF](../docs/proxmox/SHELF.md) | A backup shelf behind the TrueNAS VM, powered by a PDU |
 | [VALIDATION](../docs/proxmox/VALIDATION.md) | Checks and troubleshooting |
@@ -54,7 +55,9 @@ proxmox/validate.sh
 | `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
+| `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|shelf\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
 | `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
+| `truenas/setup.sh import` | import the existing main pool; never creates one |
 | `truenas/setup.sh disks\|pool --yes [--wipe]\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |
 | `truenas/install.sh [--enable]` | the backup timer |
 | `truenas/shelf.sh status\|on\|backup\|off\|run` | backup shelf: power, import, replicate, export |

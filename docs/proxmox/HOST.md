@@ -117,6 +117,8 @@ iSCSI (for example with democratic-csi) is not implemented here.
 
 ## TrueNAS in a VM instead
 
+A node that already runs this way is rebuilt by script: [REBUILD](REBUILD.md). This section is the first setup, by hand.
+
 TrueNAS can own the disks instead of `30-storage-node.sh`. It needs their whole controller, alone in its IOMMU group. Single disks give it no SMART
 data. Done by hand on 24 December 2026 with 25.10.10, the same settings as the script below, and an existing pool of four disks:
 

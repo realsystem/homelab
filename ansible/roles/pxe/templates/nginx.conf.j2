@@ -6,6 +6,16 @@ server {
 	default_type application/octet-stream;
 	access_log /var/log/nginx/homelab-pxe.log;
 
+{% if homelab_pxe_auto_operator | length > 0 %}
+	# The Proxmox installer asks for its answers with POST, which nginx refuses for a plain file.
+	location /auto/ {
+		access_log {{ pxe_auto_log }};
+		types { application/toml toml; }
+		error_page 405 =200 $uri;
+		try_files $uri =404;
+	}
+
+{% endif %}
 	location / {
 		try_files $uri =404;
 	}

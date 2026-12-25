@@ -42,6 +42,10 @@
   ansible.builtin.include_tasks: truenas.yml
   when: homelab_pxe_truenas_iso_url | length > 0
 
+- name: Prepare unattended installs
+  ansible.builtin.include_tasks: auto.yml
+  when: homelab_pxe_auto_operator | length > 0
+
 - name: Write the boot menu
   ansible.builtin.template:
     src: boot.ipxe.j2

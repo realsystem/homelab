@@ -56,7 +56,7 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/*.sh proxmox/*/*.sh
       - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
@@ -65,6 +65,8 @@ jobs:
         run: proxmox/tests/shelf.sh
       - name: TrueNAS VM and setup, offline tests
         run: proxmox/tests/truenas.sh
+      - name: Unattended rebuild, offline tests
+        run: proxmox/tests/rebuild.sh
 
   manifests:
     runs-on: ubuntu-latest

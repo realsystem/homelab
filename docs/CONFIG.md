@@ -143,6 +143,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_pxe_truenas_iso_url` | empty | Set = offer the TrueNAS installer, for example `https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.10/TrueNAS-SCALE-25.10.10.iso` (about 2 GB) |
 | `homelab_pxe_truenas_iso_sha256` | empty | Required with the URL, from the `.iso.sha256` file next to the ISO; checked on every deploy |
 | `homelab_pxe_serial_console` | `ttyS0,115200` | Port and speed for the serial installer entries. A BMC's serial-over-LAN is often `ttyS1` |
+| `homelab_pxe_auto_operator` | empty | Set = unattended installs are possible, and this user of the boot server may arm a machine for one ([ADR 0033](adr/0033-unattended-rebuild.md)). Whoever controls that user can have a machine on this network segment erased at its next network boot |
 
 ## Telemetry sink (ADR 0022)
 
