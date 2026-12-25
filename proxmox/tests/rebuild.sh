@@ -50,6 +50,20 @@ assert a["global"]["root-ssh-keys"] == ["ssh-ed25519 AAAA test"] and a["global"]
 P
 pass "the answer file names one disk, holds no secret, and is withdrawn after a failure"
 
+# shellcheck disable=SC2016  # expanded when the settings are read
+echo 'ssh() { local c="${*: -1}"; echo "node $c" >> "$W/calls"; case "$c" in *"$FAIL"*) return 1 ;; esac; }' >> "$REBUILD_DIR/rebuild.env"
+sh_() { : > "$work/calls"; FAIL="$1" r "${@:2}"; }
+sh_ none shelf && fail "shelf without --power-on"; if grep -q shelf.sh "$work/calls"; then fail "shelf without --power-on"; fi
+sh_ none shelf --power-on || fail "shelf"
+[ "$(grep -oE 'shelf.sh (on|off)|setup.sh tasks|install.sh --enable' "$work/calls" | tr '\n' ' ')" = "shelf.sh on setup.sh tasks shelf.sh off install.sh --enable " ] || fail "shelf: order"
+for f in "shelf.sh on" "setup.sh tasks" "shelf.sh off"; do
+  sh_ "$f" shelf --power-on && fail "shelf: $f failed unnoticed"
+  grep -q 'shelf.sh off' "$work/calls" || fail "shelf left on after: $f"; if grep -q enable "$work/calls"; then fail "timer on after: $f"; fi
+done
+sh_ SHELF_SOURCES shelf --power-on && fail "shelf without sources"; if grep -q 'shelf.sh on' "$work/calls"; then fail "shelf without sources"; fi
+sh_ none storage || fail "storage"; if grep -qE 'shelf.sh|--enable' "$work/calls"; then fail "storage touches the shelf"; fi
+pass "the shelf is switched on only on request, always switched off again, and its timer comes last"
+
 cat > "$work/websocket.py" <<'P'
 # Stand-in for python3-websocket with a TrueNAS installer behind it.
 import json, os

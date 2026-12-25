@@ -3,15 +3,18 @@
 # Runs on YOUR computer, not on the node and not on the boot server: settings and secrets stay here, in
 # $REBUILD_DIR (default ~/.homelab/rebuild). Guide: docs/proxmox/REBUILD.md.
 #
-# Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | disarm
+# Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | disarm
 #   check    read the settings, reach the boot server and the BMC; changes nothing
 #   host     ERASES the node's boot disk SERIAL and installs Proxmox on it through network boot
 #   setup    package sources, updates, boot options, packages, saved files, repository
 #   truenas  create the TrueNAS VM, install and configure it. No data disk is attached to it
-#   storage  attach the disk controllers and import the existing main pool
+#   storage  attach the disk controllers and import the existing main pool;
+#            write the backup shelf's units if it is configured, timer off
 #   all      the four steps above in that order
+#   shelf    SWITCHES THE BACKUP SHELF ON for a few minutes: import its pool, make the tasks, switch it off,
+#            enable the timer. Not part of "all": be there when it runs (docs/proxmox/SHELF.md)
 #   disarm   withdraw an install offer that was not used
-# Every step after "host" can be repeated. The backup shelf is not touched: see docs/proxmox/SHELF.md.
+# Every step after "host" can be repeated.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRY_RUN=0
@@ -205,12 +208,28 @@ storage() {
   act node "$remote/truenas/vm.sh attach"
   act node "qm start $id"
   act node "$remote/truenas/setup.sh import"
-  log "the main pool is imported. The shelf is separate: docs/proxmox/SHELF.md"
+  # Units only. The timer is enabled by "shelf", when somebody has seen the shelf work.
+  act node ". $remote/.env; [ -z \"\${SHELF_PDU_ON:-}\" ] || $remote/truenas/install.sh"
+  log "the main pool is imported. The shelf is off and its timer too; next, with you there: $0 shelf --power-on"
+}
+
+shelf() { # --power-on
+  [ "${1:-}" = --power-on ] || die "shelf switches the backup shelf on: add --power-on when you are there"
+  node ". $remote/.env; [ -n \"\${SHELF_SOURCES:-}\" ]" || die "SHELF_SOURCES is empty in the node's proxmox/.env: nothing to back up"
+  local ok=1
+  act node "$remote/truenas/shelf.sh on" || ok=0
+  [ "$ok" = 0 ] || act node "$remote/truenas/setup.sh tasks" || ok=0
+  # In any case: it exports the pool first, and leaves the power on if it cannot.
+  act node "$remote/truenas/shelf.sh off" || die "the shelf is STILL ON: $remote/truenas/shelf.sh status"
+  [ "$ok" = 1 ] || die "the shelf is off again, but was not set up"
+  act node "$remote/truenas/install.sh --enable"
+  log "tasks and timer are on. Test it once: systemctl start homelab-shelf"
 }
 
 case "${1:-}" in
   check | setup | truenas | storage | disarm) [ "$1" = check ] || [ "$1" = disarm ] || [ "$DRY_RUN" = 1 ] || wait_ssh 600; "$1" ;;
   host) shift; host "$@" ;;
+  shelf) shift; shelf "$@" ;;
   all) shift; host "$@"; setup; truenas; storage ;;
-  *) die "usage: $0 [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | disarm" ;;
+  *) die "usage: $0 [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | disarm" ;;
 esac

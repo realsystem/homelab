@@ -4,7 +4,7 @@ Proxmox VE runs on the metal. k3s runs in VMs built from an Ubuntu 26.04 cloud i
 Inside the server VM the repository's own `./deploy` runs as before. Nothing here
 replaces an Ansible role or a Flux layer.
 
-**Status: not yet run on Proxmox or on the hardware.** See
+**Status:** `rebuild/`, `truenas/` and `host/00`, `10` and `20` have run on real hardware; the k3s VMs have not. See
 [what was and was not tested](../docs/proxmox/VALIDATION.md#what-has-been-tested).
 
 ## Read first
@@ -55,7 +55,7 @@ proxmox/validate.sh
 | `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
-| `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
+| `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|shelf\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
 | `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
 | `truenas/setup.sh import` | import the existing main pool; never creates one |
 | `truenas/setup.sh disks\|pool --yes [--wipe]\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |

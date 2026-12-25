@@ -44,7 +44,8 @@ proxmox/rebuild/rebuild.sh all --erase SERIAL             # everything below
 | `host` | arms the node for one boot, starts it from the network, installs Proxmox on the disk with that serial number |
 | `setup` | package sources, updates, kernel options, your saved files, `host/10-host-prep.sh`, restart |
 | `truenas` | makes the VM with one empty disk, installs TrueNAS, sets address, SSH keys, time zone, SNMP |
-| `storage` | shuts the VM down, attaches the controllers, starts it, imports `TRUENAS_POOL` |
+| `storage` | shuts the VM down, attaches the controllers, starts it, imports `TRUENAS_POOL`, writes the shelf's units with the timer off |
+| `shelf --power-on` | **not part of `all`**: switches the backup shelf on, imports its pool, makes the tasks, switches it off, enables the timer |
 
 If a step fails, repeat it, then run the ones after it. `disarm` withdraws an offer that was not used; it also expires after 30 minutes.
 
@@ -56,6 +57,5 @@ node off, and run `storage`.
 - `proxmox/truenas/setup.sh import` refuses a pool with a missing disk, a second pool of the same name, or another
   GUID than `TRUENAS_POOL_GUID`. Check the disks, then import by hand in TrueNAS if it is right.
 - Shares, users or apps: upload the settings file in TrueNAS and let it restart. It must come from the same release.
-- Backup shelf, with you next to it: `truenas/shelf.sh on`, `truenas/setup.sh tasks`, `truenas/shelf.sh off`,
-  `truenas/install.sh --enable` ([SHELF](SHELF.md)). An existing shelf pool is imported by `shelf.sh on`.
-  Do not run `setup.sh pool`: that is only for new disks.
+- Backup shelf, when you are there: `rebuild.sh shelf --power-on` ([SHELF](SHELF.md)). It needs `SHELF_SOURCES`. An existing
+  shelf pool is imported with its old backups. Do not run `setup.sh pool`: that is only for new disks and erases them.
