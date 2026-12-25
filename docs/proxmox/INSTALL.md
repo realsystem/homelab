@@ -76,6 +76,13 @@ Choose **Install Proxmox VE (Terminal UI)**, which works well over IPMI.
 
 The target disk differs per server: sections 4 and 5.
 
+Seen with 9.3 (24 December 2026):
+- Proxmox names the network ports `nic0`, `nic1`, ... instead of `eno1` or `ens1`. Choose by MAC address.
+- Check the time zone on the summary: a wrong one is easy to miss (`timedatectl set-timezone` fixes it).
+- Installed over the serial console, the system keeps that console, also in GRUB. For messages on the
+  screen too, put `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200"` in a file in `/etc/default/grub.d/`
+  that sorts after `installer.cfg`, then `update-grub`.
+
 ## 4. 1U: system on one HDD
 
 1. Power off. **Pull the other drive trays**, leaving only the current system disk. This is
@@ -114,6 +121,9 @@ Mount the stick on your computer and open `refind.conf`, next to `refind*.efi`:
 3. Remove the installer stick, plug in the rEFInd stick, and put it **first** in the BIOS
    boot order (the installer may have changed the order).
 4. In the rEFInd menu pick the Proxmox entry on the NVMe. Check the web UI comes up.
+
+On 24 December 2026, installed over the network with the stick left in, rEFInd started Proxmox by itself and
+the boot order needed no change. Section 5.3 was not needed.
 
 ### 5.3 If rEFInd does not offer Proxmox, or it does not start
 

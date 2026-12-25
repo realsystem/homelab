@@ -58,6 +58,26 @@ ping -M do -s 8972 -c 3 <peer-storage-ip>  # fails if any hop has a smaller MTU
 
 If any check fails, set `STORAGE_MTU=1500` and `storage_mtu: 1500` until it is fixed.
 
+### One bond instead of two bridges
+
+If the switch has 1G and 10G ports in the same network, one bond under `vmbr0` lets 1G take over when 10G
+fails. It replaces `vmbr10`, so do not run `10-host-prep.sh`, which would take the 10G port; install its packages by
+hand (`ipmitool ethtool driverctl python3-yaml`). In `/etc/network/interfaces`, with `nic2` as the 10G port:
+
+```
+auto bond0
+iface bond0 inet manual
+    hwaddress <MAC of the onboard port>   # keeps the host's MAC address, for reservations in the router
+    bond-slaves nic2 nic0
+    bond-mode active-backup
+    bond-primary nic2
+    bond-miimon 100
+```
+
+and `bridge-ports bond0` in `vmbr0`. Over SSH, first schedule the way back, for example
+`systemd-run --on-active=120` with a command that restores the old file and runs `ifreload -a`, and cancel it when the new
+setup works. Test with `ip link set nic2 down`: on 24 December 2026 no ping of 160 was lost.
+
 ## IOMMU and passing the existing disks to the server VM
 
 VT-d in the BIOS; add `iommu=pt` (and `intel_iommu=on` if the kernel does not enable it)
@@ -94,6 +114,27 @@ and again without the flag.
 Pool shape: mirrors for VM disks; RAIDZ2 is reasonable for backups and bulk files.
 The export trusts client addresses, so keep it on the storage network.
 iSCSI (for example with democratic-csi) is not implemented here.
+
+## TrueNAS in a VM instead
+
+TrueNAS can own the disks instead of `30-storage-node.sh`. It needs their whole controller, alone in its IOMMU group. Single disks give it no SMART
+data. Tried on 24 December 2026 with 25.10.10, up to a running VM **without** the data disks:
+
+```sh
+qm create <id> --name truenas --ostype l26 --machine q35 --bios ovmf \
+  --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=0 --cpu host --cores 4 \
+  --memory 16384 --balloon 0 --scsihw virtio-scsi-single \
+  --scsi0 local-lvm:32,discard=on,iothread=1,ssd=1,serial=truenas-boot \
+  --net0 virtio,bridge=vmbr0 --serial0 socket --agent 1 --boot 'order=scsi0;net0'
+```
+
+1. Start it: the empty disk falls through to the network boot menu (RUNBOOKS, "Install TrueNAS"). The serial console is `qm terminal <id>`.
+2. `qm set <id> --onboot 1 --startup order=1,up=120,down=180`, then test `qm shutdown <id>`.
+3. Moving from a physical TrueNAS: its settings backup still names the old network ports. Before the upload, change them in a copy of
+   the backup (tables `network_interfaces`, `network_lagginterface`, `network_lagginterfacemembers` in `freenas-v1.db`), or fix the network at the VM's
+   console afterwards.
+4. **SSH keys are in the backup only if they were entered in the user's settings**, not if they were added to `authorized_keys` by hand.
+5. Take a new backup from the VM.
 
 ## One cluster or two standalone hosts
 
