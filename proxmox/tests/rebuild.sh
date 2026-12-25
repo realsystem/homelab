@@ -45,6 +45,7 @@ import sys, tomllib
 a = tomllib.load(open(sys.argv[1], "rb"))
 assert a["disk-setup"] == {"filesystem": "ext4", "filter-match": "all", "filter": {"ID_SERIAL_SHORT": "BOOT1"}}, a
 assert a["network"]["bond"] == {"mode": "active-backup", "members": ["52:54:00:aa:00:02", "52:54:00:aa:00:01"], "primary-interface": "52:54:00:aa:00:02"}, a
+assert a["network"]["interface-name-pinning"] == {"enabled": True}, a
 assert a["global"]["root-ssh-keys"] == ["ssh-ed25519 AAAA test"] and a["global"]["root-password-hashed"].startswith("$6$"), a
 P
 pass "the answer file names one disk, holds no secret, and is withdrawn after a failure"

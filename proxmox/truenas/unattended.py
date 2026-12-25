@@ -33,6 +33,7 @@ class Rpc:
         self.ws = websocket.create_connection(
             url, timeout=10, sslopt={"cert_reqs": ssl.CERT_NONE, "check_hostname": False})
         self.n = 0
+        self.step = None
 
     def call(self, method, *params, timeout=60):
         self.n += 1
@@ -43,7 +44,10 @@ class Rpc:
             if msg.get("method") == "installation_progress":
                 p = msg["params"]
                 p = p[0] if isinstance(p, list) else p
-                log(f"{p.get('progress')} {p.get('message')}")
+                step = (int(10 * (p.get("progress") or 0)), p.get("message"))
+                if step != self.step:
+                    log(f"{step[0] * 10}% {step[1]}")
+                self.step = step
             if msg.get("id") != self.n or "method" in msg:
                 continue
             if msg.get("error"):

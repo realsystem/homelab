@@ -84,6 +84,8 @@ T
   else
     printf 'filter.ID_NET_NAME_MAC = "*%s"\n' "$(tr -d : <<<"$1" | tr 'A-F' 'a-f')"
   fi
+  # Names that stay when a card is added or moved: nic0, nic1, ...
+  printf '\n[network.interface-name-pinning]\nenabled = true\n'
   # The exact serial number, or nothing is installed: a data disk can never be chosen instead.
   cat <<T
 
@@ -134,6 +136,11 @@ setup() {
   if [ -d "$dir/files" ]; then
     log "copying $(cd "$dir/files" && find . -type f | wc -l) saved files"
     [ "$DRY_RUN" = 1 ] || tar -C "$dir/files" --owner=0 --group=0 --mode='u=rwX,go=' -cf - . | node "tar -C / --no-overwrite-dir -xf -"
+    if [ "$DRY_RUN" = 0 ] && ls "$dir"/files/etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1; then # the old identity is back
+      node "systemctl restart ssh"
+      sed "s/^/$ip /" "$dir"/files/etc/ssh/ssh_host_*_key.pub > "$known"
+      node true || die "the node does not show the saved SSH host keys"
+    fi
   fi
   if [ -s "$dir/root.hash" ]; then # not in the answer file, which the boot server sees
     [ "$DRY_RUN" = 1 ] || { printf 'root:'; tr -d '\r\n' < "$dir/root.hash"; echo; } | node "chpasswd -e"
