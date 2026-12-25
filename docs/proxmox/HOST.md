@@ -118,7 +118,7 @@ iSCSI (for example with democratic-csi) is not implemented here.
 ## TrueNAS in a VM instead
 
 TrueNAS can own the disks instead of `30-storage-node.sh`. It needs their whole controller, alone in its IOMMU group. Single disks give it no SMART
-data. Tried on 24 December 2026 with 25.10.10, up to a running VM **without** the data disks:
+data. Tried on 24 December 2026 with 25.10.10 and an existing pool of four disks:
 
 ```sh
 qm create <id> --name truenas --ostype l26 --machine q35 --bios ovmf \
@@ -135,6 +135,13 @@ qm create <id> --name truenas --ostype l26 --machine q35 --bios ovmf \
    console afterwards.
 4. **SSH keys are in the backup only if they were entered in the user's settings**, not if they were added to `authorized_keys` by hand.
 5. Take a new backup from the VM.
+6. Shut the VM down, `20-passthrough.sh bind <pci>`, `qm set <id> --hostpci0 <pci>,pcie=1`, start it. The pool came back by itself.
+
+On Intel C610 boards (X10) the 6-port SATA controller shares its group with chipset functions the host needs, but the 4-port **sSATA** controller is alone:
+put the data disks on the S-SATA ports. "Cannot reset device" at each start of the VM did no harm there.
+
+A soft shutdown of the host (`ipmitool chassis power soft`) stops the guests first, each within its `down=` time. TrueNAS ignores the
+request while it is still booting, and is then forced off when that time is over.
 
 ## One cluster or two standalone hosts
 
