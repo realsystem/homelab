@@ -16,6 +16,7 @@ replaces an Ansible role or a Flux layer.
 | [INSTALL](../docs/proxmox/INSTALL.md) | Installing Proxmox, including the 4U's rEFInd boot |
 | [HOST](../docs/proxmox/HOST.md) | Preparing the nodes |
 | [OPERATIONS](../docs/proxmox/OPERATIONS.md) | Storage, backup, upgrade, power |
+| [SHELF](../docs/proxmox/SHELF.md) | A backup shelf behind the TrueNAS VM, powered by a PDU |
 | [VALIDATION](../docs/proxmox/VALIDATION.md) | Checks and troubleshooting |
 
 ## Requirements
@@ -53,6 +54,8 @@ proxmox/validate.sh
 | `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
+| `truenas/shelf.sh status\|on\|backup\|off\|run` | backup shelf: power, import, replicate, export |
+| `tests/shelf.sh` | offline tests with a stub TrueNAS and PDU |
 
 `--check` runs the guest playbooks in Ansible check mode. It cannot predict what
 `./deploy` would change on a VM that has never been deployed.
@@ -67,6 +70,7 @@ proxmox/
   template/   build-template.sh  vendor-data.cfg
   vm/         vm.sh
   host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
+  truenas/    shelf.sh  homelab-shelf.service  homelab-shelf.timer
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
   patches/    firewall change for workers, NOT applied
   tests/      run.sh  mock/

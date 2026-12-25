@@ -194,6 +194,7 @@ The installer supports autoinstall; not needed for the first deploy.
 | Ansible quality | `ansible-lint`, `yamllint`, `--syntax-check` | CI `lint` |
 | Shell | `shellcheck` | CI `lint` |
 | Proxmox layer | `proxmox/tests/run.sh` with a stub `qm` | CI `lint` |
+| Backup shelf | `proxmox/tests/shelf.sh` with a stub TrueNAS and PDU | CI `lint` |
 | Manifests | `kubectl kustomize`, `flux envsubst`, `kubeconform` | CI `manifests` |
 | Alert rules | `vmalert-tool unittest` | CI `manifests` |
 | Cluster behaviour | `lab/lab.sh`: k3s and Flux in Docker | CI `e2e` |
@@ -238,6 +239,7 @@ saying why.
 | ZFS pools, k3s, Flux layers, LAN Gateway and the telemetry sink with alerts, on the server | deployed and running (README; fixes from the first real deploy are in #6) |
 | Upgrade with rollback, restore drill, a rebuild, off-site backup, UPS, hardware watchdog, external heartbeat, signed tags | **not run on hardware** |
 | Proxmox layer (`proxmox/`) | offline tests with a stub `qm`; **not run on Proxmox** |
+| Backup shelf (`proxmox/truenas/shelf.sh`) | offline tests with a stub TrueNAS API and PDU; **not run against a real TrueNAS, PDU or shelf** |
 | Telemetry sink layer (VictoriaMetrics, vmauth with per-site tokens, exposure variants) | manifests validated in CI; lab `verify` runs the conformance suite in the cluster, checks route lockdown and persistence; the token and Secret tasks of the gitops role ran in a local playbook test; deployed on the server |
 | Stale-source alerts (vmalert, Alertmanager to ntfy; offline windows, per-source overrides) | rule unit tests with vmalert-tool in CI (6 cases); lab `verify` fires an alert for a 2 h old source and not for a live one; sandbox run of VictoriaMetrics + vmalert + Alertmanager + ntfy delivered the message; deployed on the server |
 | Grafana (provisioned datasource and "Source health" dashboard, Gateway route) | manifests validated in CI; lab `verify` checks health, the datasource, the dashboard, login required, and the Gateway route; not run on the server |

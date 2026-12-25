@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up to the disk shelf, then switch it off
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Change the path with "systemctl edit" if the repository is somewhere else.
+ExecStart=/root/homelab/proxmox/truenas/shelf.sh run
+# The first replication and a scrub can take many hours.
+TimeoutStartSec=infinity

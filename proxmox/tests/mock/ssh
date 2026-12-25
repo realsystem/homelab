@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Stand-in for ssh to a TrueNAS VM. State lives in $MOCK_STATE/nas:
+#   db (pool state known to TrueNAS, or missing), imported (exists = in zpool list),
+#   found (states import_find reports, one per call, the last one repeats),
+#   tasks.json, scan.json, fail (API methods that fail), down (exists = no answer).
+set -euo pipefail
+s="$MOCK_STATE/nas"
+[ ! -e "$s/down" ] || exit 255
+eval "set -- ${*: -1}"
+if [ "$1" = /usr/sbin/zpool ]; then
+  echo boot-pool; echo tank
+  if [ -e "$s/imported" ]; then echo shelf; fi
+  exit 0
+fi
+shift 2 # midclt call
+while [[ "$1" == -* ]]; do if [ "$1" = -jp ]; then shift; fi; shift; done
+echo "$*" >> "$MOCK_STATE/calls"
+if grep -qxF "$1" "$s/fail" 2>/dev/null; then echo "mock: $1 failed" >&2; exit 1; fi
+case "$1" in
+  pool.query)
+    [ -e "$s/db" ] || { echo '[]'; exit 0; }
+    jq -cn --arg st "$(cat "$s/db")" --slurpfile scan "$s/scan.json" \
+      '[{id: 7, name: "shelf", status: $st, healthy: ($st == "ONLINE"), scan: $scan[0]}]' ;;
+  pool.import_find)
+    [ -s "$s/found" ] || { echo '[]'; exit 0; }
+    st="$(head -n 1 "$s/found")"
+    if [ "$(wc -l < "$s/found")" -gt 1 ]; then sed -i 1d "$s/found"; fi
+    if [ "$st" = none ]; then echo '[]'; exit 0; fi
+    echo "[{\"name\":\"other\",\"guid\":\"1\",\"status\":\"ONLINE\"},{\"name\":\"shelf\",\"guid\":\"42\",\"status\":\"$st\"}]" ;;
+  pool.import_pool) head -n 1 "$s/found" > "$s/db"; : > "$s/imported"; echo True ;;
+  pool.export) if [ ! -e "$s/stuck" ]; then rm -f "$s/db" "$s/imported"; fi; echo null ;;
+  replication.query) cat "$s/tasks.json" ;;
+  replication.run | pool.scrub.scrub) echo null ;;
+  *) exit 1 ;;
+esac

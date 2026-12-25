@@ -90,7 +90,7 @@ connect a site, rotate a token, read the alerts and log in to Grafana is in
 - [Requirements](docs/REQUIREMENTS.md), [Telemetry ingest contract](docs/contracts/telemetry-ingest.md), [Conformance suite](tests/conformance/README.md)
 - This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
-- Proxmox: [audit](docs/proxmox/AUDIT.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md)
+- Proxmox: [audit](docs/proxmox/AUDIT.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md), [backup shelf](docs/proxmox/SHELF.md)
 - [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana, 0025 Proxmox VMs, proposed, 0028 network boot, proposed)
 
 Rules in short: generic core in Git, instance values on the host
