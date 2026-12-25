@@ -23,7 +23,7 @@ task() { # task ID TARGET ENABLED STATE
 }
 reset() { # shelf off, exported
   rm -rf "$MOCK_STATE"; mkdir -p "$s"; : > "$MOCK_STATE/calls"; echo off > "$MOCK_STATE/power"
-  echo ONLINE > "$s/found"
+  echo ONLINE > "$s/found"; echo '[{"id":30,"state":{"state":"PENDING"}}]' > "$s/snaps.json"
   echo "{\"function\":\"SCRUB\",\"state\":\"FINISHED\",\"end_time\":{\"\$date\":$(date +%s)000}}" > "$s/scan.json"
   echo "[$(task 1 shelf/main true FINISHED),$(task 2 tank/other true FINISHED)]" > "$s/tasks.json"
 }
@@ -82,6 +82,10 @@ reset; echo none > "$s/found"; shelf run && fail "run succeeds without a pool"
 [ "$(power)" = off ] || fail "shelf left on without a pool"
 reset; sed -i 's/"enabled":true/"enabled":false/g' "$s/tasks.json"; shelf run && fail "a disabled task counts as a backup"
 reset; echo '[]' > "$s/tasks.json"; shelf run && fail "no task counts as a backup"
+reset; echo '{"state":"ERROR","error":"no space"}' > "$s/snapresult"; shelf run && fail "a failed snapshot counts as a backup"
+called replication.run || fail "older snapshots not replicated after a failed one"
+reset; echo '{"state":"ERROR","error":"dataset already exists"}' > "$s/snapresult"; shelf run || fail "a snapshot from the same minute is an error"
+pass "a snapshot is finished before the replication starts; its failure is reported"
 pass "a failed backup is reported, and the shelf is still switched off"
 
 imported ONLINE; shelf run || fail "run with the shelf already on"

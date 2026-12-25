@@ -125,6 +125,26 @@ tasks() { # replication tasks that write to the pool, as compact JSON lines
     | select(.target_dataset == $p or (.target_dataset | startswith($p + "/")))'
 }
 
+snapshot() { # snapshot TASK-ID: run a snapshot task and wait for its result
+  # TrueNAS remembers only the last "run now": a replication started at once would replace this one.
+  local before state deadline=$((SECONDS + 120)) q="[[\"id\",\"=\",$1]]"
+  before="$(api pool.snapshottask.query "$q" | jq -c '.[0].state.datetime')" || return 1
+  change_now pool.snapshottask.run "$1" || return 1
+  [ "$DRY_RUN" != 1 ] || return 0
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    state="$(api pool.snapshottask.query "$q" | jq -c '.[0].state')" || return 1
+    if [ "$(jq -c .datetime <<<"$state")" != "$before" ]; then
+      case "$(jq -r .state <<<"$state")" in
+        FINISHED) return 0 ;;
+        # Names go down to the minute: one from this same minute is as good.
+        ERROR) if grep -q 'already exists' <<<"$state"; then return 0; fi; log "$(jq -r .error <<<"$state")"; return 1 ;;
+      esac
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 backup() {
   local list task name id snap failed=0 state age
   state="$(state_or_die)"
@@ -140,9 +160,9 @@ backup() {
     id="$(jq -r .id <<<"$task")"; name="$(jq -r .name <<<"$task")"
     if [ "$(jq -r .enabled <<<"$task")" != true ]; then log "ERROR: replication '$name' is disabled"; failed=1; continue; fi
     [ "$(jq -r .auto <<<"$task")" != true ] || log "WARNING: '$name' also starts by itself; untick 'Run Automatically'"
-    # A snapshot now: the machine may have been off when the periodic one was due. TrueNAS queues both in this order.
+    # A snapshot now: the machine may have been off when the periodic one was due.
     for snap in $(jq -r '.periodic_snapshot_tasks[]? | .id? // .' <<<"$task"); do
-      change_now pool.snapshottask.run "$snap" || { log "ERROR: snapshot task $snap of '$name' failed"; failed=1; }
+      snapshot "$snap" || { log "ERROR: snapshot task $snap of '$name' failed"; failed=1; }
     done
     log "replication '$name'"
     # One failed task does not stop the others.
