@@ -63,6 +63,8 @@ jobs:
         run: proxmox/tests/run.sh
       - name: Backup shelf against a stub TrueNAS and PDU
         run: proxmox/tests/shelf.sh
+      - name: TrueNAS VM and setup, offline tests
+        run: proxmox/tests/truenas.sh
 
   manifests:
     runs-on: ubuntu-latest

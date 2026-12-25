@@ -54,7 +54,11 @@ proxmox/validate.sh
 | `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
+| `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
+| `truenas/setup.sh disks\|pool --yes\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |
+| `truenas/install.sh [--enable]` | the backup timer |
 | `truenas/shelf.sh status\|on\|backup\|off\|run` | backup shelf: power, import, replicate, export |
+| `tests/truenas.sh` | offline tests of the TrueNAS scripts with stubs |
 | `tests/shelf.sh` | offline tests with a stub TrueNAS and PDU |
 
 `--check` runs the guest playbooks in Ansible check mode. It cannot predict what
@@ -66,11 +70,11 @@ proxmox/validate.sh
 proxmox/
   .env.example  .gitignore  orchestrate.sh  validate.sh
   examples/   inventory.example.yml  instance.vm.example.yml
-  lib/        common.sh  inventory.py
+  lib/        common.sh  truenas.sh  inventory.py
   template/   build-template.sh  vendor-data.cfg
   vm/         vm.sh
   host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
-  truenas/    shelf.sh  homelab-shelf.service  homelab-shelf.timer
+  truenas/    vm.sh  setup.sh  install.sh  shelf.sh  homelab-shelf.service  homelab-shelf.timer
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
   patches/    firewall change for workers, NOT applied
   tests/      run.sh  mock/

@@ -6,7 +6,7 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 
 ## Commands
 - Lint (CI `lint`): `yamllint .`, `ansible-lint`, `for p in ansible/playbooks/*.yml; do ansible-playbook --syntax-check "$p"; done`,
-  `shellcheck -x` on the files the CI `lint` job lists, `proxmox/tests/run.sh`, `proxmox/tests/shelf.sh`. CI has shellcheck
+  `shellcheck -x` on the files the CI `lint` job lists, `proxmox/tests/run.sh`, `proxmox/tests/shelf.sh`, `proxmox/tests/truenas.sh`. CI has shellcheck
   0.9; newer versions flag other things. ansible.cfg at the root points at the vendored collections.
 - Lab (needs Docker; CI `e2e`): `lab/lab.sh up`, `lab/lab.sh verify`, `status`, `logs [k3s|flux|<app>]`, `down`, `reset`.
   Cannot run in a cloud session without Docker; CI runs it.

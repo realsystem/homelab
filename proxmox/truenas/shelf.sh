@@ -14,29 +14,20 @@ if [ "${1:-}" = "--dry-run" ]; then DRY_RUN=1; shift; fi
 export DRY_RUN
 log() { printf '[shelf] %s\n' "$*" >&2; }
 
-ssh_target="${SHELF_TRUENAS_SSH:?set SHELF_TRUENAS_SSH in proxmox/.env}"
 pool="${SHELF_POOL:?set SHELF_POOL in proxmox/.env}"
-midclt="${SHELF_MIDCLT:-midclt}"
 online_timeout="${SHELF_ONLINE_TIMEOUT:-600}"
 poll="${SHELF_POLL_SECONDS:-15}"
 scrub_days="${SHELF_SCRUB_DAYS:-35}"
 off_delay="${SHELF_OFF_DELAY:-15}"
+nas_timeout="${SHELF_NAS_TIMEOUT:-900}"
 [[ "$pool" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]] || die "SHELF_POOL is not a pool name: $pool"
-for n in "$online_timeout" "$poll" "$scrub_days" "$off_delay"; do
+for n in "$online_timeout" "$poll" "$scrub_days" "$off_delay" "$nas_timeout"; do
   [[ "$n" =~ ^[0-9]+$ ]] || die "SHELF_*_TIMEOUT, _SECONDS, _DAYS and _DELAY must be whole numbers"
 done
 
 # --- TrueNAS ------------------------------------------------------------------
-# Only through its API (midclt): TrueNAS does not support pool changes made with zpool.
-nas() {
-  # shellcheck disable=SC2029  # quoted here, for the remote shell
-  ssh -n -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "$ssh_target" "$*"
-}
-api() { nas "$midclt call $(printf '%q ' "$@")"; }
-api_job() { nas "$midclt call -j -jp description $(printf '%q ' "$@")"; } # waits; fails if the job fails
-change() { # an API job that changes something; only printed under --dry-run
-  if [ "$DRY_RUN" = 1 ]; then echo "+ midclt call -j $*"; else api_job "$@" >/dev/null; fi
-}
+# shellcheck source-path=SCRIPTDIR source=../lib/truenas.sh
+. "$PVE_DIR/lib/truenas.sh"
 
 pool_entry() { api pool.query "[[\"name\",\"=\",\"$pool\"]]"; } # [] when exported
 # Prints the state: absent, OFFLINE (known to TrueNAS, not imported), SUSPENDED, ONLINE, DEGRADED...
@@ -135,7 +126,7 @@ tasks() { # replication tasks that write to the pool, as compact JSON lines
 }
 
 backup() {
-  local list task name id failed=0 state age
+  local list task name id snap failed=0 state age
   state="$(state_or_die)"
   if [ "$DRY_RUN" = 1 ] && [ "$state" = absent ]; then
     echo "+ (run these replication tasks, then a scrub if one is due)"
@@ -149,6 +140,10 @@ backup() {
     id="$(jq -r .id <<<"$task")"; name="$(jq -r .name <<<"$task")"
     if [ "$(jq -r .enabled <<<"$task")" != true ]; then log "ERROR: replication '$name' is disabled"; failed=1; continue; fi
     [ "$(jq -r .auto <<<"$task")" != true ] || log "WARNING: '$name' also starts by itself; untick 'Run Automatically'"
+    # A snapshot now: the machine may have been off when the periodic one was due. TrueNAS queues both in this order.
+    for snap in $(jq -r '.periodic_snapshot_tasks[]? | .id? // .' <<<"$task"); do
+      change_now pool.snapshottask.run "$snap" || { log "ERROR: snapshot task $snap of '$name' failed"; failed=1; }
+    done
     log "replication '$name'"
     # One failed task does not stop the others.
     change replication.run "$id" || { log "ERROR: replication '$name' failed"; failed=1; }
@@ -205,11 +200,19 @@ notify() { # notify MESSAGE
     -H "Tags: warning" --data-binary "$1" "$SHELF_NTFY_URL" || log "could not send the notification"
 }
 
+wait_nas() { # sets "before". After a power-on the timer fires while TrueNAS is still booting.
+  local deadline=$((SECONDS + nas_timeout))
+  until [[ "$(api system.ready 2>/dev/null)" =~ ^[Tt]rue$ ]] && before="$(pool_state 2>/dev/null)"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep "$poll"
+  done
+}
+
 run_all() {
   local before failed=""
   # Steps run as processes of their own: each one stops at its first error, and "off" always gets its turn.
   export SHELF_LOCKED=1
-  before="$(pool_state)" || { notify "TrueNAS does not answer; no backup was made"; die "TrueNAS does not answer"; }
+  wait_nas || { notify "TrueNAS does not answer; no backup was made"; die "TrueNAS does not answer"; }
   if ! bash "$0" on; then failed="could not switch the shelf on"
   elif ! bash "$0" backup; then failed="backup incomplete"; fi
   if [ "$before" = ONLINE ] || [ "$before" = DEGRADED ]; then
