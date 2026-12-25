@@ -33,3 +33,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0027](0027-site-tokens-are-bound.md) | Site tokens bound to their site; longer stale-source watch | accepted |
 | [0028](0028-network-boot.md) | Opt-in network boot: proxy DHCP, iPXE, local disk as default | proposed |
 | [0029](0029-proxmox-over-network-boot.md) | Proxmox VE in the network boot menu; `./deploy pxe-server` for another machine | proposed |
+| [0030](0030-truenas-in-network-boot.md) | TrueNAS in the network boot menu | proposed |

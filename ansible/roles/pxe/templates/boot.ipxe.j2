@@ -12,6 +12,10 @@ item --key u ubuntu  Install Ubuntu Server (interactive)
 item --key p proxmox Install Proxmox VE (interactive, on this screen)
 item --key c pveserial Install Proxmox VE (interactive, on the serial console)
 {% endif %}
+{% if homelab_pxe_truenas_iso_url | length > 0 %}
+item --key t truenas Install TrueNAS (interactive, on this screen)
+item --key r tnserial Install TrueNAS (interactive, on the serial console)
+{% endif %}
 item --key s shell   iPXE shell
 choose --default local --timeout {{ pxe_menu_timeout_ms }} target || goto local
 goto ${target}
@@ -43,6 +47,24 @@ goto pve
 kernel ${base}/proxmox/linux26 ramdisk_size=16777216 rw quiet initrd=initrd.img splash=silent proxmox-tui-mode ${tui} || goto failed
 initrd --name initrd.img ${base}/proxmox/initrd.gz || goto failed
 initrd --name proxmox.iso ${base}/proxmox/proxmox.iso proxmox.iso || goto failed
+boot || goto failed
+
+{% endif %}
+{% if homelab_pxe_truenas_iso_url | length > 0 %}
+# The kernel options are those of the ISO's own boot menu, plus where to fetch the ISO (ADR 0030).
+# mkdir=1: without it iPXE does not create the hook's directory and Linux drops the file silently.
+:truenas
+set tnc console=tty0
+goto tn
+
+:tnserial
+set tnc console=tty0 console={{ homelab_pxe_serial_console }}
+goto tn
+
+:tn
+kernel ${base}/truenas/vmlinuz initrd=initrd.img quiet nomodeset boot=live fetch=${base}/truenas/truenas.iso BOOTIF=01-${netX/mac:hexhyp} ${tnc} || goto failed
+initrd --name initrd.img ${base}/truenas/initrd.img || goto failed
+initrd --name live-bottom ${base}/truenas/live-bottom scripts/live-bottom/ORDER mkdir=1 || goto failed
 boot || goto failed
 
 {% endif %}

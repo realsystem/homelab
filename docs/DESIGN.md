@@ -181,7 +181,7 @@ loopback, pod interfaces, the tailnet interface and SSH from private ranges.
 | Documentation | supersede, revisit, evidence tags, requirement ids | 0021 |
 | Alerts and dashboards | vmalert and Alertmanager to ntfy; provisioned Grafana | 0023, 0024 |
 | Hypervisor (proposed) | k3s in VMs on Proxmox VE | 0025 |
-| Network boot | opt-in proxy DHCP and iPXE, on this host or another machine | 0028, 0029 |
+| Network boot | opt-in proxy DHCP and iPXE, on this host or another machine | 0028, 0029, 0030 |
 
 ## 8. Repository layout
 

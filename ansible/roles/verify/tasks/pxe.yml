@@ -15,3 +15,10 @@
     method: HEAD
   loop: [linux26, initrd.gz, proxmox.iso]
   when: homelab_pxe_enabled | bool and homelab_pxe_proxmox_iso_url | length > 0
+
+- name: Check the TrueNAS installer files are served
+  ansible.builtin.uri:
+    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/truenas/{{ item }}"
+    method: HEAD
+  loop: [vmlinuz, initrd.img, live-bottom, truenas.iso]
+  when: homelab_pxe_enabled | bool and homelab_pxe_truenas_iso_url | length > 0

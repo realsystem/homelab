@@ -3,7 +3,8 @@
 #   router: plain DHCP server, no boot information     srv: the role's dnsmasq, nginx, menu and firewall
 # The server has a second card with the default route, which must not end up in the boot files.
 # For BIOS and UEFI it checks that an untouched menu boots the machine's own disk (HL-011), that choosing Ubuntu loads the kernel and initrd and passes the ISO address, and that choosing Proxmox also puts
-# the whole ISO at /proxmox.iso in the initrd and never starts the automated installer.
+# the whole ISO at /proxmox.iso in the initrd and never starts the automated installer. Choosing TrueNAS must pass the
+# address of its ISO and put the role's hook where the installer's initramfs runs it.
 # The ISOs are stand-ins holding a real kernel and a tiny initrd, not the installers.
 # Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip zstd genisoimage busybox-static cpio
 # qemu-system-x86 ovmf curl grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools.
@@ -26,7 +27,8 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== stand-in ISO"
-mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,tftp,http/ubuntu,http/proxmox}
+# initrd/scripts: in every Debian initrd, and iPXE creates only the hook's own directory below it.
+mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/ubuntu,http/proxmox,tn,http/truenas}
 cp "$kernel" "$w/iso/casper/vmlinuz"
 cp "$(command -v busybox)" "$w/initrd/bin/busybox"
 cat > "$w/initrd/init" <<'EOF'
@@ -34,7 +36,7 @@ cat > "$w/initrd/init" <<'EOF'
 /bin/busybox mkdir -p /proc /dev
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t devtmpfs dev /dev
-echo "PXE-TEST-BOOTED iso=$(/bin/busybox md5sum /proxmox.iso 2>/dev/null) $(/bin/busybox cat /proc/cmdline)" > /dev/ttyS0
+echo "PXE-TEST-BOOTED iso=$(/bin/busybox md5sum /proxmox.iso 2>/dev/null) hook=$(/bin/busybox md5sum /scripts/live-bottom/ORDER 2>/dev/null) $(/bin/busybox cat /proc/cmdline)" > /dev/ttyS0
 /bin/busybox poweroff -f
 EOF
 chmod +x "$w/initrd/init"
@@ -44,6 +46,10 @@ cp "$kernel" "$w/pve/boot/linux26"
 gzip -dc "$w/iso/casper/initrd" | zstd -q > "$w/pve/boot/initrd.img"
 head -c 1000001 /dev/urandom > "$w/pve/filler"    # an odd size, as padding between the initrds matters
 genisoimage -quiet -R -J -o "$w/http/proxmox/proxmox.iso" "$w/pve"
+cp "$kernel" "$w/tn/vmlinuz"
+cp "$w/iso/casper/initrd" "$w/tn/initrd.img"
+genisoimage -quiet -R -J -o "$w/http/truenas/truenas.iso" "$w/tn"
+cp ansible/roles/pxe/files/truenas-live-bottom "$w/http/truenas/live-bottom"
 
 echo "== local disk (BIOS and UEFI bootable)"
 mkdir -p "$w/disk/boot/grub"
@@ -113,7 +119,7 @@ waitfor() { # file, pattern, seconds
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
 }
 
-boot() { # firmware, choice (local|ubuntu|proxmox|pveserial)
+boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial)
   echo "== $1, $2 ($accel)"
   local fw=() rom="" mon="$w/mon"
   if [ "$1" = uefi ]; then
@@ -138,6 +144,18 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial)
     waitfor "$w/access.log" 'GET /ubuntu/initrd' 60
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso-url=$iso_url" "$w/serial.log" || { echo "kernel did not get the ISO address"; return 1; }
+  elif [ "$2" = truenas ] || [ "$2" = tnserial ]; then
+    local key=t; [ "$2" = tnserial ] && key=r
+    sleep 3; echo "sendkey $key" >&9
+    waitfor "$w/access.log" 'GET /truenas/live-bottom' 60
+    # On the screen entry the kernel does not log to the serial port, but the test's init writes there itself.
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    grep -q "hook=$(md5sum < ansible/roles/pxe/files/truenas-live-bottom | cut -c1-32) " "$w/serial.log" \
+      || { echo "the installer did not get the hook"; cat "$w/serial.log"; return 1; }
+    local url; url=$(grep -o 'fetch=[^ ]*' "$w/serial.log" | tail -1 | cut -d= -f2)
+    [ "$(lan curl -s "$url" | md5sum)" = "$(md5sum < "$w/http/truenas/truenas.iso")" ] || { echo "ISO address does not work: $url"; return 1; }
+    grep -q 'BOOTIF=01-52-54-00-12-34-56' "$w/serial.log" || { echo "the installer does not know its network card"; return 1; }
+    if [ "$2" = tnserial ]; then grep -q 'console=ttyS0,115200' "$w/serial.log"; fi
   elif [ "$2" != local ]; then
     local key=p; [ "$2" = pveserial ] && key=c
     sleep 3; echo "sendkey $key" >&9
@@ -162,6 +180,8 @@ for fw in bios uefi; do
   boot "$fw" ubuntu
   boot "$fw" proxmox
   boot "$fw" pveserial
+  boot "$fw" truenas
+  boot "$fw" tnserial
 done
 grep -q 'sent .*ipxe.efi' "$w/pxe.log" || { echo "UEFI firmware did not load iPXE from TFTP"; exit 1; }
 echo "PXE boots work on BIOS and UEFI"
