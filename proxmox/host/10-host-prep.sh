@@ -23,7 +23,7 @@ write_file() {
 }
 
 missing=""
-for p in ipmitool ethtool driverctl python3-yaml; do
+for p in ipmitool ethtool driverctl python3-yaml jq; do
   dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
 done
 if [ -n "$missing" ]; then

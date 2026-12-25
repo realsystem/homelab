@@ -61,6 +61,8 @@ jobs:
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
         run: proxmox/tests/run.sh
+      - name: Backup shelf against a stub TrueNAS and PDU
+        run: proxmox/tests/shelf.sh
 
   manifests:
     runs-on: ubuntu-latest
