@@ -104,7 +104,7 @@ def install(cfg):
     if len(disks) != 1:
         die(f"the VM must have exactly one disk now, it has {[d['name'] for d in disks]}")
     disk = disks[0]
-    if disk["zfs_members"] and not cfg.get("reinstall"):
+    if set(disk["zfs_members"]) - {"boot-pool"}:  # boot-pool: left by an installation that was cut off
         die(f"{disk['name']} already holds a pool: {disk['zfs_members']}")
     nics = [n["name"] for n in rpc.call("list_network_interfaces")]
     if len(nics) != 1:

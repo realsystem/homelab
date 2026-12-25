@@ -60,7 +60,7 @@ class create_connection:
     def send(self, text):
         m = json.loads(text)
         d = {"name": "sda", "size": 34359738368, "zfs_members": []}
-        disks = {"one": [d], "two": [d, dict(d, name="sdb")], "used": [dict(d, zfs_members=["tank"])]}[os.environ["DISKS"]]
+        disks = {"one": [d], "two": [d, dict(d, name="sdb")], "used": [dict(d, zfs_members=["tank"])], "again": [dict(d, zfs_members=["boot-pool"])]}[os.environ["DISKS"]]
         r = {"system_info": {"version": "1", "efi": True}, "list_disks": disks, "list_network_interfaces": [{"name": "e0"}]}.get(m["method"])
         if m["method"] == "install": print(json.dumps(m["params"][0]))
         self.r = json.dumps({"id": m["id"], "result": r})
@@ -73,6 +73,7 @@ u() { echo '{"mac":"52:54:00:AA:00:09","address":"192.0.2.22/28","password":"TOP
   DISKS="$1" PYTHONPATH="$work" PYTHONDONTWRITEBYTECODE=1 python3 "$root/truenas/unattended.py" install > "$work/out" 2>"$work/err"; }
 u one || { cat "$work/err"; fail "install"; }
 grep -q '"disks": \["sda"\]' "$work/out" || fail "disk"
+u again || { cat "$work/err"; fail "repeat after a broken installation"; }
 for d in two used; do if u "$d"; then fail "installed with disks: $d"; fi; [ ! -s "$work/out" ] || fail "installed with disks: $d"; done
 if grep -q TOPSECRET "$work/err"; then fail "the password is in the log"; fi
-pass "TrueNAS is installed only on a single empty disk"
+pass "TrueNAS is installed only on a single disk that holds no data pool"
