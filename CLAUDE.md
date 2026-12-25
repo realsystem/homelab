@@ -22,7 +22,7 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 - `platform/<layer>/<variant>/`: layer contents; `platform/components/`: kustomize components apps include.
 - `tests/e2e/`: lab fixtures (OCI source, no ZFS); `tests/conformance/`: ingest contract tests.
 - `proxmox/`: scripts and playbooks that build VMs on Proxmox VE and run `./deploy` inside (ADR 0025,
-  proposed; on real Proxmox only `20-passthrough.sh` has run). Docs in `docs/proxmox/`. `proxmox/patches/` is not applied.
+  proposed; on real Proxmox only `20-passthrough.sh` and `proxmox/truenas/` have run). Docs in `docs/proxmox/`. `proxmox/patches/` is not applied.
 - `docs/`: DESIGN, AUTOMATION, CONFIG, RUNBOOKS, HARDWARE, REQUIREMENTS, contracts/, adr/, proxmox/.
 
 ## Conventions

@@ -3,7 +3,8 @@
 A disk shelf behind the TrueNAS VM holds a second copy of the main pool. A timer switches it on
 through a PDU, replicates, exports the pool and cuts the power
 ([ADR 0031](../adr/0031-backup-shelf.md)). Written against the source of TrueNAS 25.10.10.
-**Not yet run against a real TrueNAS, PDU or shelf.**
+Tried on 2026-12-24 on a real TrueNAS 25.10.10 with a DS2246 and two SSDs, 1 GB of test data and a stand-in for the PDU command:
+the full cycle, the refusal with an open file, and a restore. **Not yet run:** the PDU commands, a full-size backup, a scrub, the timer.
 
 ```
 PDU on -> all disks there -> import -> replicate -> scrub if due -> export -> check -> PDU off
@@ -46,7 +47,7 @@ the host key. The user needs no sudo: its role allows `midclt`.
 
 ### 3. Disks
 
-Switch the shelf on at the PDU by hand, then `proxmox/truenas/setup.sh disks`.
+Switch the shelf on at the PDU by hand (its power supplies have switches of their own), then `proxmox/truenas/setup.sh disks`.
 
 Disks from NetApp shelves often have 520-byte sectors and show no size. This **erases the disk** and
 can take hours. Check the serial first:
@@ -126,7 +127,7 @@ If the timer fires meanwhile, it backs up and leaves the shelf on.
 
 | Message | Do |
 |---|---|
-| `did not appear` | power, cable, `lsblk` in TrueNAS. Slow shelf: raise `SHELF_ONLINE_TIMEOUT` |
+| `did not appear` | the switch on each power supply of the shelf, cable, `lsblk` in TrueNAS. Slow shelf: raise `SHELF_ONLINE_TIMEOUT` |
 | `missing disks (DEGRADED)` | reseat or replace the disk. To go on without it: `SHELF_ALLOW_DEGRADED=1` |
 | `the export failed` | something uses the pool: a share, a shell in its directory. Close it and run `off` again |
 | `replication '...' is disabled` | a failed export leaves tasks and shares disabled. `off`, then `on` enables them again |
