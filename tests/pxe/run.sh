@@ -27,7 +27,8 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== stand-in ISO"
-mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,tftp,http/ubuntu,http/proxmox,tn,http/truenas}
+# initrd/scripts: in every Debian initrd, and iPXE creates only the hook's own directory below it.
+mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/ubuntu,http/proxmox,tn,http/truenas}
 cp "$kernel" "$w/iso/casper/vmlinuz"
 cp "$(command -v busybox)" "$w/initrd/bin/busybox"
 cat > "$w/initrd/init" <<'EOF'
