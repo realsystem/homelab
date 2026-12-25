@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Rebuilds a Proxmox node with its TrueNAS VM from nothing, over the network, without questions (ADR 0033).
+# Runs on YOUR computer, not on the node and not on the boot server: settings and secrets stay here, in
+# $REBUILD_DIR (default ~/.homelab/rebuild). Guide: docs/proxmox/REBUILD.md.
+#
+# Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | disarm
+#   check    read the settings, reach the boot server and the BMC; changes nothing
+#   host     ERASES the node's boot disk SERIAL and installs Proxmox on it through network boot
+#   setup    package sources, updates, boot options, packages, saved files, repository
+#   truenas  create the TrueNAS VM, install and configure it. No data disk is attached to it
+#   storage  attach the disk controllers and import the existing main pool
+#   all      the four steps above in that order
+#   disarm   withdraw an install offer that was not used
+# Every step after "host" can be repeated. The backup shelf is not touched: see docs/proxmox/SHELF.md.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DRY_RUN=0
+if [ "${1:-}" = --dry-run ]; then DRY_RUN=1; shift; fi
+log() { printf '%s [rebuild] %s\n' "$(date +%T)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+dir="${REBUILD_DIR:-$HOME/.homelab/rebuild}"
+[ -f "$dir/rebuild.env" ] || die "no settings: copy $here/rebuild.env.example to $dir/rebuild.env"
+# Defaults; the settings may replace these functions, for example where the boot server has no SSH key.
+boot() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$BOOT_SSH" "$1"; } # runs a command there; passes stdin
+bmc() { # pxe | on | off | status
+  local a
+  case "$1" in pxe) a="chassis bootdev pxe options=efiboot" ;; on | off | status) a="chassis power $1" ;; esac
+  # shellcheck disable=SC2086
+  IPMI_PASSWORD="$BMC_PASSWORD" ipmitool -I lanplus -H "$BMC_HOST" -L "${BMC_LEVEL:-OPERATOR}" -U "$BMC_USER" -E $a
+}
+# shellcheck source=/dev/null
+. "$dir/rebuild.env"
+: "${HOST_FQDN:?}" "${HOST_CIDR:?}" "${HOST_GATEWAY:?}" "${HOST_DNS:?}" "${HOST_TIMEZONE:?}" "${HOST_COUNTRY:?}"
+: "${HOST_BOOT_MAC:?}" "${HOST_NIC_MACS:?}" "${HOST_DISK_SERIAL:?}" "${HOST_KEY:?}" "${PXE_URL:?}"
+auto_dir="${PXE_AUTO_DIR:-/srv/homelab-pxe/http/auto}"
+ip="${HOST_CIDR%/*}"
+known="$dir/known_hosts"
+remote=/root/homelab/proxmox
+
+node() { # COMMAND: run on the node as root; passes stdin
+  ssh -i "$HOST_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 \
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=\"$known\"" "root@$ip" "$1"
+}
+act() { if [ "$DRY_RUN" = 1 ]; then log "would run: $*"; else "$@"; fi; }
+hexhyp() { tr 'A-F:' 'a-f-' <<<"$1"; }
+is_mac() { [[ "$1" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; }
+
+# A file in the armed directory disappears after one download, or after 30 minutes.
+arm() { # MAC KIND
+  is_mac "$1" || die "not a MAC address: $1"
+  printf '#!ipxe\nchain %s/%s.ipxe\n' "$PXE_URL" "$2" | boot "cat > '$auto_dir/$(hexhyp "$1").ipxe'"
+}
+disarm() {
+  boot "rm -f -- '$auto_dir/answer.toml' '$auto_dir/$(hexhyp "$HOST_BOOT_MAC").ipxe' '$auto_dir/$(hexhyp "${TRUENAS_MAC:-none}").ipxe'"
+}
+
+answer() { # the installer's answer file, on stdout. Its root password is random and nobody knows it.
+  local throwaway macs m
+  throwaway="$(openssl passwd -6 "$(openssl rand -hex 24)")"
+  for m in $HOST_NIC_MACS; do is_mac "$m" || die "not a MAC address: $m"; done
+  cat <<T
+[global]
+keyboard = "${HOST_KEYBOARD:-en-us}"
+country = "$HOST_COUNTRY"
+fqdn = "$HOST_FQDN"
+mailto = "${HOST_MAILTO:-root@localhost}"
+timezone = "$HOST_TIMEZONE"
+root-password-hashed = "$throwaway"
+root-ssh-keys = ["$(cat "$HOST_KEY.pub")"]
+reboot-mode = "reboot"
+
+[network]
+source = "from-answer"
+cidr = "$HOST_CIDR"
+dns = "$HOST_DNS"
+gateway = "$HOST_GATEWAY"
+T
+  # shellcheck disable=SC2086
+  set -- $HOST_NIC_MACS
+  if [ $# -gt 1 ]; then
+    macs="$(printf '"%s", ' "$@")"
+    printf '\n[network.bond]\nmode = "active-backup"\nmembers = [%s]\nprimary-interface = "%s"\n' "${macs%, }" "$1"
+  else
+    printf 'filter.ID_NET_NAME_MAC = "*%s"\n' "$(tr -d : <<<"$1" | tr 'A-F' 'a-f')"
+  fi
+  # The exact serial number, or nothing is installed: a data disk can never be chosen instead.
+  cat <<T
+
+[disk-setup]
+filesystem = "ext4"
+filter-match = "all"
+filter.ID_SERIAL_SHORT = "$HOST_DISK_SERIAL"
+T
+}
+
+check() {
+  answer >/dev/null
+  boot "test -w '$auto_dir' && test -f '$auto_dir/../auto-proxmox.ipxe'" \
+    || die "the boot server is not ready for unattended installs (homelab_pxe_auto_operator)"
+  curl -fsS -o /dev/null -I "$PXE_URL/proxmox/proxmox-auto.iso" || die "no unattended Proxmox ISO at $PXE_URL"
+  log "boot server ready; BMC says: $(bmc status)"
+}
+
+wait_ssh() { # SECONDS
+  local end=$((SECONDS + $1))
+  until node true 2>/dev/null; do [ "$SECONDS" -lt "$end" ] || die "no SSH answer from $ip in $1 s"; sleep 5; done
+}
+
+host() { # --erase SERIAL
+  [ "${1:-} ${2:-}" = "--erase $HOST_DISK_SERIAL" ] \
+    || die "host ERASES the node's boot disk: repeat its serial number with --erase, as in HOST_DISK_SERIAL"
+  check
+  [[ "$(bmc status)" == *off* ]] || die "the node is on: shut it down first, so that nothing is cut off"
+  if [ "$DRY_RUN" = 1 ]; then log "would arm $HOST_BOOT_MAC and install:"; answer | sed '/^root-password/d'; return; fi
+  answer | boot "cat > '$auto_dir/answer.toml'"
+  arm "$HOST_BOOT_MAC" auto-proxmox
+  rm -f "$known"
+  bmc pxe; bmc on
+  log "installing Proxmox on $HOST_DISK_SERIAL; about 10 to 20 minutes"
+  local end=$((SECONDS + ${HOST_INSTALL_TIMEOUT:-2700}))
+  # The first contact after the installation is trusted; the key is pinned from then on.
+  until ssh -i "$HOST_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new \
+    -o "UserKnownHostsFile=\"$known\"" "root@$ip" pveversion 2>/dev/null; do
+    [ "$SECONDS" -lt "$end" ] || { disarm; die "no Proxmox at $ip; look at the node's console"; }
+    sleep 10
+  done
+  log "Proxmox is installed"
+}
+
+setup() {
+  act node "bash -s -- '${REPO_URL:-https://github.com/realsystem/homelab}' '${REPO_REF:-main}' '${HOST_CMDLINE:-}'" < "$here/../host/00-base.sh"
+  # files/ mirrors the node's file system: proxmox/.env, SSH host keys and the like.
+  if [ -d "$dir/files" ]; then
+    log "copying $(cd "$dir/files" && find . -type f | wc -l) saved files"
+    [ "$DRY_RUN" = 1 ] || tar -C "$dir/files" --owner=0 --group=0 --mode='u=rwX,go=' -cf - . | node "tar -C / --no-overwrite-dir -xf -"
+  fi
+  if [ -s "$dir/root.hash" ]; then # not in the answer file, which the boot server sees
+    [ "$DRY_RUN" = 1 ] || { printf 'root:'; tr -d '\r\n' < "$dir/root.hash"; echo; } | node "chpasswd -e"
+  fi
+  act node "$remote/host/10-host-prep.sh"
+  act node "[ -f /root/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -C root@\$(hostname) -f /root/.ssh/id_ed25519"
+  if [ "$DRY_RUN" = 0 ] && ! node "[ \"\$(uname -r)\" = \"\$(ls -1 /boot | sed -n 's/^vmlinuz-//p' | sort -V | tail -n1)\" ] && grep -qF -- '${HOST_CMDLINE:-}' /proc/cmdline"; then
+    log "restarting for the new kernel and boot options"
+    local before; before="$(node 'cat /proc/sys/kernel/random/boot_id')"
+    node "systemctl reboot" || true
+    local end=$((SECONDS + 900)) now
+    while now="$(node 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)"; [ -z "$now" ] || [ "$now" = "$before" ]; do
+      [ "$SECONDS" -lt "$end" ] || die "the node did not come back"; sleep 5
+    done
+  fi
+  log "the node is set up"
+}
+
+nas_json() { # settings for unattended.py, with the node's own public key added
+  local keys
+  keys="$(cat "$dir/truenas.keys" 2>/dev/null || true; node 'cat /root/.ssh/id_ed25519.pub')"
+  node_python <<<"$(printf '%s\n' "$TRUENAS_MAC" "$TRUENAS_CIDR" "$HOST_GATEWAY" "$HOST_DNS" "$HOST_TIMEZONE" \
+    "${TRUENAS_HOSTNAME:-truenas}" "${TRUENAS_DOMAIN:-local}" "$TRUENAS_PASSWORD" "${TRUENAS_SNMP_COMMUNITY:-}" "${TRUENAS_SNMP_LOCATION:-}" "$keys")"
+}
+node_python() { # turns the lines into JSON on the node, so that this computer needs no Python
+  node "python3 -c 'import json,sys
+l=sys.stdin.read().splitlines()
+k=[\"mac\",\"address\",\"gateway\",\"dns\",\"timezone\",\"hostname\",\"domain\",\"password\",\"snmp_community\",\"snmp_location\"]
+d=dict(zip(k,l)); d[\"keys\"]=[x for x in l[len(k):] if x.strip()]; print(json.dumps(d))'"
+}
+
+truenas() {
+  : "${TRUENAS_MAC:?}" "${TRUENAS_CIDR:?}" "${TRUENAS_PASSWORD:?}"
+  local id state
+  id="$(node ". $remote/.env; echo \"\$TRUENAS_VMID\"")"
+  [ "$(node ". $remote/.env; echo \"\${TRUENAS_MAC,,}\"")" = "${TRUENAS_MAC,,}" ] || die "TRUENAS_MAC differs between rebuild.env and the node's proxmox/.env"
+  [ "$DRY_RUN" = 0 ] || { act "create, install and configure VM $id at $TRUENAS_CIDR"; return; }
+  if node "qm config $id 2>/dev/null | grep -q ^hostpci"; then die "VM $id already has controllers attached: this step is only for a new VM"; fi
+  node "$remote/truenas/vm.sh create"
+  state="$(node "qm status $id")"
+  if node "test -e /root/.homelab-truenas-installed"; then log "TrueNAS is already installed in VM $id"
+  else
+    [ "$state" = "status: stopped" ] || die "VM $id is running: stop it first"
+    arm "$TRUENAS_MAC" auto-truenas
+    node "qm start $id"
+    nas_json | node "$remote/truenas/unattended.py install"
+    # The installer has finished and closed the new pool; the VM's next start is from its own disk.
+    node "qm stop $id && touch /root/.homelab-truenas-installed"
+    disarm
+  fi
+  node "qm status $id | grep -q running || qm start $id"
+  nas_json | node "$remote/truenas/unattended.py configure"
+  # The node talks to TrueNAS over SSH from here on; it learns the new system's key now.
+  node "ssh-keygen -R ${TRUENAS_CIDR%/*} >/dev/null 2>&1; . $remote/.env; ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new \"\$SHELF_TRUENAS_SSH\" true"
+  log "TrueNAS answers at ${TRUENAS_CIDR%/*}"
+}
+
+storage() {
+  local id
+  id="$(node ". $remote/.env; echo \"\$TRUENAS_VMID\"")"
+  act node "qm shutdown $id --timeout 300 2>/dev/null; qm status $id | grep -q stopped"
+  act node "$remote/truenas/vm.sh attach"
+  act node "qm start $id"
+  act node "$remote/truenas/setup.sh import"
+  log "the main pool is imported. The shelf is separate: docs/proxmox/SHELF.md"
+}
+
+case "${1:-}" in
+  check | setup | truenas | storage | disarm) [ "$1" = check ] || [ "$1" = disarm ] || [ "$DRY_RUN" = 1 ] || wait_ssh 600; "$1" ;;
+  host) shift; host "$@" ;;
+  all) shift; host "$@"; setup; truenas; storage ;;
+  *) die "usage: $0 [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | disarm" ;;
+esac

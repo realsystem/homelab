@@ -74,6 +74,20 @@ SHELF_SOURCES=tank/a/b t setup tasks || fail "nested dataset"; grep -q '"shelf/a
 SHELF_SOURCES=shelf/x t setup tasks && fail "the shelf as its own source"; SHELF_SOURCES=tank t setup tasks && fail "a whole pool as source"
 pass "snapshot and replication tasks are made once and never start by themselves"
 
+export TRUENAS_POOL=tank SHELF_POLL=0
+p() { printf '{"name":"%s","guid":"%s","status":"%s"}' "$1" "$2" "$3"; }
+reset; echo boot-pool > "$s/sysds"; : > "$s/starting"; echo "[$(p shelf 1 ONLINE),$(p tank 2 ONLINE)]" > "$s/pools.json"
+t setup --dry-run import || fail "dry run"; called pool.import_pool && fail "a dry run imported"
+t setup import || fail "import"; grep -qxF 'pool.import_pool {"guid":"2"}' "$MOCK_STATE/calls" || fail "imported the wrong pool"
+[ "$(cat "$s/sysds")" = tank ] || fail "system dataset"
+t setup import || fail "second import"; [ "$(grep -c '^pool.import_pool' "$MOCK_STATE/calls")" = 1 ] || fail "imported twice"
+noimport() { reset; echo "$2" > "$s/pools.json"; t setup import && fail "$1"; if called pool.import_pool || called pool.create; then fail "$1"; fi; }
+noimport "no pool" '[]'; noimport "only another pool" "[$(p shelf 1 ONLINE)]"
+noimport "two pools of that name" "[$(p tank 2 ONLINE),$(p tank 3 ONLINE)]"; noimport "a missing disk" "[$(p tank 2 DEGRADED)]"
+TRUENAS_POOL_GUID=9 noimport "another GUID" "[$(p tank 2 ONLINE)]"
+unset TRUENAS_POOL SHELF_POLL
+pass "the main pool is imported once, only when it is the right one and complete; never created"
+
 reset; export SHELF_PDU_ON=true SHELF_PDU_OFF=true SHELF_PDU_STATE='echo on' SHELF_SCHEDULE='Sun *-*-* 03:00'
 t install || fail "install"
 grep -qx "ExecStart=$work/tree/truenas/shelf.sh run" "$work/units/homelab-shelf.service" || fail "path of the service"

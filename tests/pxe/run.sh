@@ -5,9 +5,11 @@
 # For BIOS and UEFI it checks that an untouched menu boots the machine's own disk (HL-011), that choosing Ubuntu loads the kernel and initrd and passes the ISO address, and that choosing Proxmox also puts
 # the whole ISO at /proxmox.iso in the initrd and never starts the automated installer. Choosing TrueNAS must pass the
 # address of its ISO and put the role's hook where the installer's initramfs runs it.
+# An armed machine must start the unattended installer once, and boot its own disk the next time (ADR 0033).
 # The ISOs are stand-ins holding a real kernel and a tiny initrd, not the installers.
 # Needs root and: ansible-core dnsmasq-base ipxe nginx nftables 7zip zstd genisoimage busybox-static cpio
 # qemu-system-x86 ovmf curl grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools.
+#  An argument, bios or uefi, limits the run to that firmware.
 #  KERNEL=/path/to/vmlinuz overrides the running kernel's image.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -28,7 +30,7 @@ trap cleanup EXIT
 
 echo "== stand-in ISO"
 # initrd/scripts: in every Debian initrd, and iPXE creates only the hook's own directory below it.
-mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/ubuntu,http/proxmox,tn,http/truenas}
+mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/auto,http/ubuntu,http/proxmox,tn,http/truenas}
 cp "$kernel" "$w/iso/casper/vmlinuz"
 cp "$(command -v busybox)" "$w/initrd/bin/busybox"
 cat > "$w/initrd/init" <<'EOF'
@@ -66,6 +68,8 @@ ANSIBLE_CONFIG=ansible.cfg ansible-playbook tests/pxe/render.yml -e "out=$w" > "
 sed -i 's/ ---/ console=ttyS0 ---/' "$w/http/boot.ipxe"   # test only: kernel messages in serial.log
 if grep -v '^#' "$w/http/boot.ipxe" | grep -q auto-installer; then echo "the menu has an automated installer"; exit 1; fi
 zstd -dcq "$w/http/proxmox/initrd.img" | gzip -1 > "$w/http/proxmox/initrd.gz"
+cp "$w/http/proxmox/proxmox.iso" "$w/http/proxmox/proxmox-auto.iso"
+xorriso -boot_image any keep -dev "$w/http/proxmox/proxmox-auto.iso" -map "$w/auto-installer-mode.toml" /auto-installer-mode.toml > "$w/xorriso.log" 2>&1
 cp /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi "$w/tftp/"
 # shellcheck disable=SC2016
 iso_url=$(grep -o '\${base}/ubuntu/[^ ]*\.iso' "$w/http/boot.ipxe" | sed 's|${base}|http://192.0.2.10:8069|')
@@ -110,6 +114,18 @@ ip netns exec pxe-srv nginx -c "$w/nginx.conf" -g 'daemon off;' & pids+=($!)
 sleep 2
 [ "$(lan curl -s -o /dev/null -w '%{http_code}' "$iso_url")" = 200 ] || { echo "ISO address in the menu does not work: $iso_url"; exit 1; }
 
+echo "== answers for the unattended installer"
+answer_url=$(sed -n 's/^url = "\(.*\)"$/\1/p' "$w/auto-installer-mode.toml")
+oneshot() { bash ansible/roles/pxe/files/homelab-pxe-oneshot "$w/http/auto" "$w/auto.log" "${1:-1800}"; }
+[ "$(lan curl -s -o /dev/null -w '%{http_code}' -d '{}' "$answer_url")" = 404 ] || { echo "answers without arming"; exit 1; }
+echo 'fqdn = "test"' > "$w/http/auto/answer.toml"
+oneshot > "$w/oneshot.log" & watcher=$!
+sleep 2; [ -e "$w/http/auto/answer.toml" ] || { echo "an old request disarmed"; exit 1; }
+[ "$(lan curl -s -H 'Content-Type: application/json' -d '{}' "$answer_url")" = 'fqdn = "test"' ] || { echo "no answer to POST"; exit 1; }
+wait "$watcher"; [ ! -e "$w/http/auto/answer.toml" ] || { echo "the answer can be fetched twice"; exit 1; }
+touch -d '1 hour ago' "$w/http/auto/old.ipxe"; oneshot 60 > "$w/oneshot.log"
+[ ! -e "$w/http/auto/old.ipxe" ] || { echo "an old offer stays"; exit 1; }
+
 # QEMU's BIOS network card already contains iPXE, so check the BIOS loader download by itself.
 lan curl -s -m 20 -o "$w/loader" tftp://192.0.2.10/undionly.kpxe
 cmp "$w/loader" /usr/lib/ipxe/undionly.kpxe
@@ -119,7 +135,7 @@ waitfor() { # file, pattern, seconds
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
 }
 
-boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial)
+boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|autopve|autotn)
   echo "== $1, $2 ($accel)"
   local fw=() rom="" mon="$w/mon"
   if [ "$1" = uefi ]; then
@@ -144,6 +160,13 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial)
     waitfor "$w/access.log" 'GET /ubuntu/initrd' 60
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso-url=$iso_url" "$w/serial.log" || { echo "kernel did not get the ISO address"; return 1; }
+  elif [ "$2" = autopve ]; then # nobody presses a key
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    grep -q "iso=$(md5sum < "$w/http/proxmox/proxmox-auto.iso" | cut -c1-32) .*proxmox-start-auto-installer" "$w/serial.log" \
+      || { echo "the unattended installer did not start with its ISO"; cat "$w/serial.log"; return 1; }
+  elif [ "$2" = autotn ]; then
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    grep -q "hook=$(md5sum < ansible/roles/pxe/files/truenas-live-bottom | cut -c1-32) .*fetch=" "$w/serial.log" || { cat "$w/serial.log"; return 1; }
   elif [ "$2" = truenas ] || [ "$2" = tnserial ]; then
     local key=t; [ "$2" = tnserial ] && key=r
     sleep 3; echo "sendkey $key" >&9
@@ -175,7 +198,17 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial)
   echo "   ok"
 }
 
-for fw in bios uefi; do
+armed() { # firmware, kind: arm the test machine, boot it, and see that the offer is gone
+  printf '#!ipxe\nchain http://192.0.2.10:8069/%s.ipxe\n' "$2" > "$w/http/auto/52-54-00-12-34-56.ipxe"
+  oneshot > "$w/oneshot.log" & local watcher=$!; pids+=("$watcher")
+  boot "$1" "$([ "$2" = auto-proxmox ] && echo autopve || echo autotn)"
+  wait "$watcher"
+  [ -z "$(ls "$w/http/auto")" ] || { echo "still armed after one boot"; return 1; }
+}
+
+for fw in ${1:-bios uefi}; do
+  armed "$fw" auto-proxmox
+  armed "$fw" auto-truenas
   boot "$fw" local
   boot "$fw" ubuntu
   boot "$fw" proxmox
@@ -183,5 +216,5 @@ for fw in bios uefi; do
   boot "$fw" truenas
   boot "$fw" tnserial
 done
-grep -q 'sent .*ipxe.efi' "$w/pxe.log" || { echo "UEFI firmware did not load iPXE from TFTP"; exit 1; }
+[ "${1:-uefi}" = bios ] || grep -q 'sent .*ipxe.efi' "$w/pxe.log" || { echo "UEFI firmware did not load iPXE from TFTP"; exit 1; }
 echo "PXE boots work on BIOS and UEFI"

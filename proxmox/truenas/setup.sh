@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Everything the backup shelf needs inside TrueNAS, through its API. Settings: SHELF_* in proxmox/.env.
-# Usage: setup.sh [--dry-run] disks | pool --yes [--wipe] | tasks
+# Usage: setup.sh [--dry-run] import | disks | pool --yes [--wipe] | tasks
+#   import find the existing main pool TRUENAS_POOL on the attached disks and import it. Never creates one.
 #   disks  list the disks TrueNAS sees and what holds them (read-only)
 #   pool   create SHELF_POOL from the serials in SHELF_DISKS. ERASES THOSE DISKS.
 #          Disks with partitions, for example an old system disk, are refused without --wipe.
@@ -25,6 +26,28 @@ export DRY_RUN
 pool="${SHELF_POOL:?set SHELF_POOL in proxmox/.env}"
 [[ "$pool" =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]] || die "SHELF_POOL is not a pool name: $pool"
 need ssh jq
+
+import() {
+  local main="${TRUENAS_POOL:?set TRUENAS_POOL in proxmox/.env}" guid="${TRUENAS_POOL_GUID:-}" found end=$((SECONDS + ${SHELF_NAS_TIMEOUT:-900}))
+  [ "$main" != "$pool" ] || die "TRUENAS_POOL and SHELF_POOL are the same"
+  until [[ "$(api system.ready 2>/dev/null)" =~ ^[Tt]rue$ ]]; do # it may still be booting
+    [ "$SECONDS" -lt "$end" ] || die "TrueNAS does not answer"; sleep "${SHELF_POLL:-5}"
+  done
+  if [ "$(api pool.query "[[\"name\",\"=\",\"$main\"]]" | jq length)" != 0 ]; then log "$main is already imported"
+  else
+    found="$(api_job pool.import_find | tail -n 1 | jq -c --arg n "$main" --arg g "$guid" \
+      '[.[] | select(.name == $n and ($g == "" or .guid == $g))]')" || die "cannot search the disks"
+    [ "$(jq length <<<"$found")" = 1 ] || die "expected one pool $main${guid:+ with GUID $guid}, found $(jq length <<<"$found")"
+    # A pool with a missing disk could be imported, but on a new machine it more likely means a missing cable.
+    [ "$(jq -r '.[0].status' <<<"$found")" = ONLINE ] || die "$main is $(jq -r '.[0].status' <<<"$found"): check the disks; import it in TrueNAS by hand if that is right"
+    log "importing $main"
+    change pool.import_pool "$(jq -c '{guid: .[0].guid}' <<<"$found")" || die "the import failed"
+  fi
+  # Before the shelf: TrueNAS keeps its system dataset on a data pool, and that must be the main one.
+  if [ "$(api systemdataset.config | jq -r .pool)" != "$main" ]; then
+    change systemdataset.update "{\"pool\":\"$main\"}" || die "the system dataset did not move to $main"
+  fi
+}
 
 disks() {
   api disk.details '{"join_partitions":true}' | jq -r '["SERIAL","GB","SECTOR","TYPE","MODEL","PARTITIONS","POOL"],
@@ -100,6 +123,6 @@ tasks() {
 }
 
 case "$verb" in
-  disks | pool | tasks) "$verb" ;;
-  *) die "usage: $0 [--dry-run] disks | pool --yes [--wipe] | tasks" ;;
+  import | disks | pool | tasks) "$verb" ;;
+  *) die "usage: $0 [--dry-run] import | disks | pool --yes [--wipe] | tasks" ;;
 esac

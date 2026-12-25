@@ -23,6 +23,9 @@
         - { role: pxe, src: dnsmasq.conf.j2, dest: dnsmasq.conf }
         - { role: pxe, src: nginx.conf.j2, dest: site.conf }
         - { role: pxe, src: boot.ipxe.j2, dest: http/boot.ipxe }
+        - { role: pxe, src: auto-proxmox.ipxe.j2, dest: http/auto-proxmox.ipxe }
+        - { role: pxe, src: auto-truenas.ipxe.j2, dest: http/auto-truenas.ipxe }
+        - { role: pxe, src: auto-installer-mode.toml.j2, dest: auto-installer-mode.toml }
         - { role: network, src: nftables.conf.j2, dest: nftables.conf }
 
     - name: Take the kernel and initrd out of the test ISO, as the role does

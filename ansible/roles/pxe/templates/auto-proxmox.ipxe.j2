@@ -1,0 +1,13 @@
+#!ipxe
+# Managed by Ansible (ADR 0033). Installs Proxmox VE WITHOUT ASKING, on the disk named in the answer file.
+# Reached only from an armed machine's own file; the menu has no entry for it.
+set base {{ pxe_base_url }}
+kernel ${base}/proxmox/linux26 ramdisk_size=16777216 rw quiet initrd=initrd.img splash=silent proxmox-start-auto-installer console=tty0 console={{ homelab_pxe_serial_console }} || goto failed
+initrd --name initrd.img ${base}/proxmox/initrd.gz || goto failed
+initrd --name proxmox.iso ${base}/proxmox/proxmox-auto.iso proxmox.iso || goto failed
+boot || goto failed
+:failed
+echo Unattended install failed to start.
+imgfree
+sleep 5
+chain ${base}/boot.ipxe

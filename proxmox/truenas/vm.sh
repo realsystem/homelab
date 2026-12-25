@@ -25,7 +25,7 @@ create() {
     --efidisk0 "$storage:1,efitype=4m,pre-enrolled-keys=0" --cpu host --cores "${TRUENAS_CORES:-4}" \
     --memory "${TRUENAS_MEMORY_MB:-16384}" --balloon 0 --scsihw virtio-scsi-single \
     --scsi0 "$storage:${TRUENAS_DISK_GIB:-32},discard=on,iothread=1,ssd=1,serial=truenas-boot" \
-    --net0 "virtio,bridge=${TRUENAS_BRIDGE:-vmbr0}" --serial0 socket --agent 1 --boot 'order=scsi0;net0' \
+    --net0 "virtio${TRUENAS_MAC:+=$TRUENAS_MAC},bridge=${TRUENAS_BRIDGE:-vmbr0}" --serial0 socket --agent 1 --boot 'order=scsi0;net0' \
     --onboot 1 --startup order=1,up=120,down=180
   log "next: qm start $id, install TrueNAS from the network boot menu, then: $0 attach"
 }

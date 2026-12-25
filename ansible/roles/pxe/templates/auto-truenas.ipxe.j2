@@ -1,0 +1,12 @@
+#!ipxe
+# Managed by Ansible (ADR 0033). Starts the TrueNAS installer, which then waits for its API to be called.
+set base {{ pxe_base_url }}
+kernel ${base}/truenas/vmlinuz initrd=initrd.img quiet nomodeset boot=live fetch=${base}/truenas/truenas.iso BOOTIF=01-${netX/mac:hexhyp} console=tty0 console={{ homelab_pxe_serial_console }} || goto failed
+initrd --name initrd.img ${base}/truenas/initrd.img || goto failed
+initrd --name live-bottom ${base}/truenas/live-bottom scripts/live-bottom/ORDER mkdir=1 || goto failed
+boot || goto failed
+:failed
+echo The TrueNAS installer failed to start.
+imgfree
+sleep 5
+chain ${base}/boot.ipxe

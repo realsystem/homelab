@@ -10,3 +10,5 @@ homelab_pxe_interface: srv0
 homelab_node_ip: 198.51.100.10         # the default-route card, not the boot network
 pxe_root: "{{ out }}"
 pxe_menu_timeout_ms: 8000
+homelab_pxe_auto_operator: root
+pxe_auto_log: "{{ out }}/auto.log"

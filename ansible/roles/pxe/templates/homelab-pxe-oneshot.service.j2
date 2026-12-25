@@ -1,0 +1,6 @@
+# Managed by Ansible (ADR 0033).
+[Unit]
+Description=Remove unattended install offers after one use
+
+[Service]
+ExecStart=/usr/local/sbin/homelab-pxe-oneshot {{ pxe_auto_dir }} {{ pxe_auto_log }}
