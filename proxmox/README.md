@@ -20,6 +20,22 @@ replaces an Ansible role or a Flux layer.
 | [SHELF](../docs/proxmox/SHELF.md) | A backup shelf behind the TrueNAS VM, powered by a PDU |
 | [VALIDATION](../docs/proxmox/VALIDATION.md) | Checks and troubleshooting |
 
+## From bare metal to k3s
+
+Three tools, each started by you. Network boot only delivers an installer; it knows nothing about VMs.
+
+| Step | Command | Runs on | Result |
+|---|---|---|---|
+| 1. Boot server | `sudo ./deploy pxe-server` | a machine that stays on, not a node | installers offered over the network ([RUNBOOKS](../docs/RUNBOOKS.md#from-a-machine-that-is-not-the-homelab-server)) |
+| 2. Node, unattended | `proxmox/rebuild/rebuild.sh all --erase SERIAL` | your computer | Proxmox, TrueNAS VM, existing pool imported ([REBUILD](../docs/proxmox/REBUILD.md)) |
+| 2. Node, by hand | the installer from the menu or a stick, then `proxmox/host/*.sh` | the node | Proxmox, prepared ([INSTALL](../docs/proxmox/INSTALL.md), [HOST](../docs/proxmox/HOST.md)) |
+| 3. k3s | `proxmox/orchestrate.sh` | your computer | VMs; it runs plain `./deploy` inside the server VM |
+
+- **Nothing starts step 3 by itself**: `rebuild.sh` stops at TrueNAS. Step 3 has not run on real Proxmox yet.
+- Between 2 and 3 you copy the node's name and address into `proxmox/inventory.yml`. `orchestrate.sh` needs root SSH to the node.
+- A rebuild erases every VM on the node's boot disk, k3s included.
+- Never run plain `./deploy` on the boot server or on a Proxmox node: it builds a k3s server.
+
 ## Requirements
 
 - Operator machine: `ansible-core`, `python3-yaml`, `ssh`, the collections already

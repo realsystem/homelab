@@ -30,10 +30,15 @@ installs over the network from a boot server that stays on ([RUNBOOKS](../RUNBOO
    **Save them now, while the node works.** Together with this repository they are all that a rebuild needs.
 4. In TrueNAS: System, General Settings, Manage Configuration, Download File, with the secret seed. Keep it with the rest.
 
+`HOST_KEY` is the only way into the new system over SSH. `check` and `host` refuse a key that is missing, does not match its `.pub`, or has a
+passphrase and is not in your SSH agent (`ssh-add`).
+
+This covers the node and TrueNAS only. k3s VMs are made afterwards: [from bare metal to k3s](../../proxmox/README.md#from-bare-metal-to-k3s).
+
 ## Rebuild
 
 ```sh
-proxmox/rebuild/rebuild.sh check                          # settings, boot server, BMC; changes nothing
+proxmox/rebuild/rebuild.sh check                          # settings, SSH key, boot server, BMC; changes nothing
 proxmox/rebuild/rebuild.sh --dry-run host --erase SERIAL  # the answer file
 ssh root@node 'qm shutdown <id>; poweroff'                # the node must be off
 proxmox/rebuild/rebuild.sh all --erase SERIAL             # everything below

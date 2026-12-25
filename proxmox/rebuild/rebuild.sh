@@ -4,7 +4,7 @@
 # $REBUILD_DIR (default ~/.homelab/rebuild). Guide: docs/proxmox/REBUILD.md.
 #
 # Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | disarm
-#   check    read the settings, reach the boot server and the BMC; changes nothing
+#   check    read the settings, test the SSH key, reach the boot server and the BMC; changes nothing
 #   host     ERASES the node's boot disk SERIAL and installs Proxmox on it through network boot
 #   setup    package sources, updates, boot options, packages, saved files, repository
 #   truenas  create the TrueNAS VM, install and configure it. No data disk is attached to it
@@ -99,12 +99,30 @@ filter.ID_SERIAL_SHORT = "$HOST_DISK_SERIAL"
 T
 }
 
+# The key is the only way into the new system, so a key that cannot be used must be found before the disk is erased.
+check_key() {
+  local type blob rest
+  [ -s "$HOST_KEY.pub" ] || die "no public key at $HOST_KEY.pub (HOST_KEY)"
+  [ "$(grep -c . "$HOST_KEY.pub")" = 1 ] || die "$HOST_KEY.pub must hold exactly one key"
+  read -r type blob rest < "$HOST_KEY.pub" || true
+  ssh-keygen -l -f "$HOST_KEY.pub" >/dev/null 2>&1 || die "$HOST_KEY.pub is not an SSH public key"
+  # Either the agent holds the key, or the private key has no passphrase and belongs to the public one.
+  if grep -qF -- "$type $blob" <<<"$(ssh-add -L 2>/dev/null)"; then return; fi
+  rest="$(ssh-keygen -y -P '' -f "$HOST_KEY" 2>/dev/null </dev/null)" \
+    || die "cannot use $HOST_KEY without a question: missing, readable by others, or it has a passphrase (then: ssh-add $HOST_KEY)"
+  [[ "$rest " == "$type $blob "* ]] || die "$HOST_KEY and $HOST_KEY.pub are not a pair"
+}
+
+power="" # what the BMC said, set by check
 check() {
+  check_key
   answer >/dev/null
   boot "test -w '$auto_dir' && test -f '$auto_dir/../auto-proxmox.ipxe'" \
     || die "the boot server is not ready for unattended installs (homelab_pxe_auto_operator)"
   curl -fsS -o /dev/null -I "$PXE_URL/proxmox/proxmox-auto.iso" || die "no unattended Proxmox ISO at $PXE_URL"
-  log "boot server ready; BMC says: $(bmc status)"
+  power="$(bmc status)" || die "the BMC does not answer (BMC_HOST, BMC_USER, BMC_PASSWORD)"
+  [[ "$power" =~ (on|off)[[:space:]]*$ ]] || die "the BMC does not say whether the node is on: '$power'"
+  log "SSH key and boot server ready; BMC says: $power"
 }
 
 wait_ssh() { # SECONDS
@@ -116,7 +134,7 @@ host() { # --erase SERIAL
   [ "${1:-} ${2:-}" = "--erase $HOST_DISK_SERIAL" ] \
     || die "host ERASES the node's boot disk: repeat its serial number with --erase, as in HOST_DISK_SERIAL"
   check
-  [[ "$(bmc status)" == *off* ]] || die "the node is on: shut it down first, so that nothing is cut off"
+  [[ "$power" =~ off[[:space:]]*$ ]] || die "the node is on: shut it down first, so that nothing is cut off"
   if [ "$DRY_RUN" = 1 ]; then log "would arm $HOST_BOOT_MAC and install:"; answer | sed '/^root-password/d'; return; fi
   answer | boot "cat > '$auto_dir/answer.toml'"
   arm "$HOST_BOOT_MAC" auto-proxmox
