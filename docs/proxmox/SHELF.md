@@ -3,8 +3,9 @@
 A disk shelf behind the TrueNAS VM holds a second copy of the main pool. A timer switches it on
 through a PDU, replicates, exports the pool and cuts the power
 ([ADR 0031](../adr/0031-backup-shelf.md)). Written against the source of TrueNAS 25.10.10.
-Tried on 2026-12-24 on a real TrueNAS 25.10.10 with a DS2246 and two SSDs, 1 GB of test data and a stand-in for the PDU command:
-the full cycle, the refusal with an open file, and a restore. **Not yet run:** the PDU commands, a full-size backup, a scrub, the timer.
+Tried on 2026-12-24 and 25 on a real TrueNAS 25.10.10 with a DS2246, two SSDs, an AP7930 PDU and 1 GB of test data:
+the full cycle, the refusal with an open file, and a restore. **Not yet run:** a full-size backup, the timer, a failure
+notification, and the outlets after a power cut. The shelf's disks were ready 51 seconds after the power came on.
 
 ```
 PDU on -> all disks there -> import -> replicate -> scrub if due -> export -> check -> PDU off

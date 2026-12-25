@@ -24,8 +24,8 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 | Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |
 
-**Tested on hardware (2026-12-24):** controller passthrough to a TrueNAS VM, across a reboot of the host; the backup shelf with test data,
-without the PDU commands ([SHELF](SHELF.md)).
+**Tested on hardware (2026-12-24):** controller passthrough to a TrueNAS VM, across a reboot of the host; the backup shelf with test data
+and its PDU ([SHELF](SHELF.md)).
 
 **Not tested:** anything for the k3s VMs against a real Proxmox host, the cloud image boot, the guest
 playbooks, the NIC, NFS, the Flux `bulk-nfs` layer, worker join, migration.
