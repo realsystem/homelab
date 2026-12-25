@@ -273,7 +273,7 @@ With a BMC nobody has to stand at the server: `ipmitool ... chassis bootdev pxe 
 
 **Install TrueNAS.** Set `homelab_pxe_truenas_iso_url` and `homelab_pxe_truenas_iso_sha256` ([CONFIG](CONFIG.md)), deploy, then press
 `t` (screen) or `r` (serial console) in the menu. The installer erases the disk you select: pull the trays of data disks first, and in a VM
-attach only its own disk. After changing the release, try it in a VM before you rely on it (ADR 0030). In a Proxmox VM use UEFI without
+attach only its own disk. 8 GB of RAM was enough for 25.10.10. After changing the release, try it in a VM before you rely on it (ADR 0030). In a Proxmox VM use UEFI without
 Secure Boot keys (`pre-enrolled-keys=0`), and `net0` after the disk in the boot order: an empty disk then falls through to the network.
 
 ## Trust the internal CA on your devices
