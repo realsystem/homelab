@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # Everything the backup shelf needs inside TrueNAS, through its API. Settings: SHELF_* in proxmox/.env.
-# Usage: setup.sh [--dry-run] disks | pool --yes | tasks
+# Usage: setup.sh [--dry-run] disks | pool --yes [--wipe] | tasks
 #   disks  list the disks TrueNAS sees and what holds them (read-only)
 #   pool   create SHELF_POOL from the serials in SHELF_DISKS. ERASES THOSE DISKS.
+#          Disks with partitions, for example an old system disk, are refused without --wipe.
 #   tasks  for each dataset in SHELF_SOURCES: a snapshot task and a replication task to the shelf
 # "pool" and "tasks" can be repeated: what already exists is never changed.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../lib/common.sh
 . "$(dirname "$0")/../lib/common.sh"
-verb="" yes=0
+verb="" yes=0 wipe=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --yes) yes=1 ;;
+    --wipe) wipe=1 ;;
     -*) die "unknown option $arg" ;;
     *) verb="$arg" ;;
   esac
@@ -25,8 +27,8 @@ pool="${SHELF_POOL:?set SHELF_POOL in proxmox/.env}"
 need ssh jq
 
 disks() {
-  api disk.details | jq -r '["SERIAL","GB","SECTOR","TYPE","MODEL","USED BY"],
-    ([.used[], .unused[]] | sort_by(.serial)[] | [.serial, ((.size // 0) / 1e9 | floor), .sectorsize, .type, .model,
+  api disk.details '{"join_partitions":true}' | jq -r '["SERIAL","GB","SECTOR","TYPE","MODEL","PARTITIONS","POOL"],
+    ([.used[], .unused[]] | sort_by(.serial)[] | [.serial, ((.size // 0) / 1e9 | floor), .sectorsize, .type, .model, (.partitions | length),
       (.imported_zpool // (if .exported_zpool then .exported_zpool + " (exported)" else "-" end))]) | @tsv'
 }
 
@@ -40,7 +42,7 @@ pool() {
   sysds="$(api systemdataset.config | jq -er .pool)" || die "cannot read where the system dataset is"
   # TrueNAS would move its system dataset to the first data pool, and the shelf could not be exported.
   [ "$sysds" != boot-pool ] || die "create the main pool first: the system dataset must not land on the shelf"
-  details="$(api disk.details)" || die "cannot read the disks"
+  details="$(api disk.details '{"join_partitions":true}')" || die "cannot read the disks"
   for serial in $SHELF_DISKS; do
     entry="$(jq -c --arg s "$serial" '[(.used + .unused)[] | select(.serial == $s)]' <<<"$details")"
     [ "$(jq length <<<"$entry")" = 1 ] || die "$serial: found $(jq length <<<"$entry") times, expected once (two cables to one shelf show each disk twice)"
@@ -49,6 +51,8 @@ pool() {
       <<<"$details" >/dev/null || die "$serial is in use or holds a pool; nothing was changed"
     jq -e '.[0].sectorsize | . == 512 or . == 4096' <<<"$entry" >/dev/null \
       || die "$serial has $(jq '.[0].sectorsize' <<<"$entry")-byte sectors; reformat it first (docs/proxmox/SHELF.md)"
+    [ "$wipe" = 1 ] || jq -e '.[0].partitions | length == 0' <<<"$entry" >/dev/null \
+      || die "$serial has partitions, so it may hold data. Look at it first; to erase it anyway: --wipe"
     names+="$(jq -r '.[0].name' <<<"$entry") "; n=$((n + 1))
   done
   [ "$(tr ' ' '\n' <<<"$names" | sort | uniq -d | grep -c .)" = 0 ] || die "a serial is listed twice in SHELF_DISKS"
@@ -97,5 +101,5 @@ tasks() {
 
 case "$verb" in
   disks | pool | tasks) "$verb" ;;
-  *) die "usage: $0 [--dry-run] disks | pool --yes | tasks" ;;
+  *) die "usage: $0 [--dry-run] disks | pool --yes [--wipe] | tasks" ;;
 esac

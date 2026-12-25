@@ -13,7 +13,8 @@ deployment would repeat every step, and TrueNAS keeps nothing that is installed 
   and `truenas/install.sh` (the timer).
 - What belongs to TrueNAS is made from the node through the API: `truenas/setup.sh`. Nothing is copied into the appliance.
 - Values live in `proxmox/.env`. Each script can be repeated and leaves alone what exists; it does not correct differences.
-- Creating the pool needs the serial of every disk and `--yes`. Disks that are in use, hold a pool, or appear twice are refused.
+- Creating the pool needs the serial of every disk and `--yes`. Disks that are in use, hold a pool, or appear twice are refused;
+  disks with partitions need `--wipe` as well.
 
 ## Reasons
 The API is the supported way to change TrueNAS, and the login is needed for `shelf.sh` anyway. TrueNAS stores the results in its own

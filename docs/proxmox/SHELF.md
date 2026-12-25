@@ -59,6 +59,7 @@ sudo sg_format --format --size=512 /dev/disk/by-id/wwn-<disk>
 
 1. Put the serials of the shelf's disks in `SHELF_DISKS` and choose `SHELF_LAYOUT`. RAIDZ2 suits backups.
 2. `setup.sh pool --yes` **erases those disks**. It refuses disks that are in use, hold a pool, or appear twice.
+   A disk with partitions may hold data and needs `--wipe` as well.
 3. `setup.sh tasks` makes a daily snapshot task and a replication task for each dataset in `SHELF_SOURCES`. The replication never
    starts by itself. `shelf.sh` also takes a snapshot just before it replicates.
 4. **Snapshots must outlive the longest gap between backups** (`SHELF_SNAPSHOT_WEEKS`, 8 for a weekly run). Without a common

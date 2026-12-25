@@ -20,7 +20,7 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; cat "$work/out" "$MOCK_STATE/calls"; exit 1; }
 t() { bash "$work/tree/truenas/$1.sh" "${@:2}" > "$work/out" 2>&1; }
 called() { grep -q "^$1" "$MOCK_STATE/calls"; }
-disk() { printf '{"name":"%s","serial":"%s","size":4000,"sectorsize":%s,"imported_zpool":null,"exported_zpool":%s}' "$1" "$2" "${3:-512}" "${4:-null}"; }
+disk() { printf '{"name":"%s","serial":"%s","size":4000,"sectorsize":%s,"imported_zpool":null,"exported_zpool":%s,"partitions":%s}' "$1" "$2" "${3:-512}" "${4:-null}" "${5:-[]}"; }
 reset() {
   rm -rf "$MOCK_STATE"; mkdir -p "$s"; : > "$MOCK_STATE/calls"; echo '[]' > "$s/tasks.json"; echo null > "$s/scan.json"
   echo "{\"used\":[{\"name\":\"sdz\",\"serial\":\"M\",\"sectorsize\":512,\"imported_zpool\":\"tank\"}],\"unused\":[$(disk sda A),$(disk sdb B),$(disk sdc C),$(disk sdd D),$(disk sde E)]}" > "$s/disks.json"
@@ -57,6 +57,9 @@ reset; echo boot-pool > "$s/sysds"; refused "the shelf as first pool"
 reset; echo "{\"used\":[],\"unused\":[$(disk sda A),$(disk sdb B),$(disk sdc C),$(disk sdd D 520)]}" > "$s/disks.json"; refused "520-byte sectors"
 reset; echo "{\"used\":[],\"unused\":[$(disk sda A),$(disk sdb B),$(disk sdc C),$(disk sdd D 512 '"old"')]}" > "$s/disks.json"; refused "a disk with an exported pool"
 reset; echo "{\"used\":[],\"unused\":[$(disk sda A),$(disk sdb B),$(disk sdc C),$(disk sdd D),$(disk sdx D)]}" > "$s/disks.json"; refused "a disk seen twice"
+reset; echo "{\"used\":[],\"unused\":[$(disk sda A),$(disk sdb B),$(disk sdc C),$(disk sdd D 512 null '[{"name":"sdd1"}]')]}" > "$s/disks.json"; refused "a disk with partitions"
+t setup pool --yes --wipe || fail "--wipe"; called pool.create || fail "--wipe"
+pass "a disk with partitions needs --wipe"
 pass "disks that are in use, unknown, doubled or unsuitable are refused"
 
 reset; t setup tasks && fail "tasks without the pool"

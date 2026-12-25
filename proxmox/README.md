@@ -55,7 +55,7 @@ proxmox/validate.sh
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
 | `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
-| `truenas/setup.sh disks\|pool --yes\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |
+| `truenas/setup.sh disks\|pool --yes [--wipe]\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |
 | `truenas/install.sh [--enable]` | the backup timer |
 | `truenas/shelf.sh status\|on\|backup\|off\|run` | backup shelf: power, import, replicate, export |
 | `tests/truenas.sh` | offline tests of the TrueNAS scripts with stubs |
