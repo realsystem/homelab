@@ -32,7 +32,8 @@ and its PDU ([SHELF](SHELF.md)).
 **Tested on hardware (2026-12-25):** `rebuild.sh k3s` on Proxmox VE 9.3 beside a running TrueNAS VM: template, one server VM (12 cores,
 32 GB, virtual `fast` and `bulk` disks on one NVMe), `./deploy`, and all checks of `validate.sh`, in about 14 minutes.
 A second run passed again and left both VMs' settings unchanged. A third run turned on the LAN gateway; a web page on a pool
-address outside the LAN's own range answered through a static route to the VM.
+address outside the LAN's own range answered through a static route to the VM. After a restart of the VM everything came back;
+Flux needs 2 to 3 minutes until every layer reads Ready again.
 
 **Not tested:** the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
 `bulk-nfs` layer, worker join, migration, restoring k3s data after a node rebuild, LAN names with HTTPS and private exposure in a VM.
