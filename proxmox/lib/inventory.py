@@ -20,6 +20,16 @@ def load():
         return yaml.safe_load(handle)
 
 
+def pci(address):
+    """One spelling for a PCI address: with its domain, lower case."""
+    address = str(address).lower()
+    return address if address.count(":") == 2 else f"0000:{address}"
+
+
+def bulk_disks(vm):
+    return [d for d in vm.get("extra_disks") or [] if d.get("purpose") == "bulk"]
+
+
 def validate(inv):
     errors = []
     cluster, nodes, vms = inv.get("cluster", {}), inv.get("proxmox_nodes", {}), inv.get("vms", [])
@@ -68,7 +78,7 @@ def validate(inv):
                 errors.append(f"{name}: {path} is still an example disk")
         # One physical disk or controller attached twice is a corrupted pool.
         for item in (vm.get("disk_passthrough") or []) + [
-                f"{vm.get('proxmox_node')}:{p}" for p in vm.get("hostpci") or []]:
+                f"{vm.get('proxmox_node')}:{pci(p)}" for p in vm.get("hostpci") or []]:
             if item in seen_disks:
                 errors.append(f"{name}: {item} is listed twice")
             seen_disks.add(item)
@@ -80,8 +90,13 @@ def validate(inv):
         errors.append("exactly one server: ADR 0001 (two etcd members lower availability)")
     elif sum(d.get("purpose") == "fast" for d in servers[0].get("extra_disks") or []) != 1:
         errors.append("the server needs exactly one extra disk with purpose: fast")
-    if len(servers) == 1 and not (servers[0].get("hostpci") or servers[0].get("disk_passthrough")):
-        errors.append("the server needs the bulk pool's disks: set hostpci (their controller) or disk_passthrough")
+    if len(servers) == 1:
+        physical, virtual = servers[0].get("hostpci") or servers[0].get("disk_passthrough"), bulk_disks(servers[0])
+        if not physical and not virtual:
+            errors.append("the server needs the bulk pool's disks: set hostpci (their controller), disk_passthrough, "
+                          "or one extra disk with purpose: bulk")
+        if len(virtual) > 1 or (physical and virtual):
+            errors.append("the bulk pool is either physical disks or exactly one extra disk with purpose: bulk")
     return errors
 
 

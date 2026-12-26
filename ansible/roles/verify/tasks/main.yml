@@ -143,6 +143,18 @@
           metadata:
             name: "{{ verify_namespace }}"
 
+    # Pods are refused until Kubernetes has made this account; that takes longer right after a boot.
+    - name: Wait for the namespace's default service account
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ homelab_kubeconfig }}"
+        kind: ServiceAccount
+        namespace: "{{ verify_namespace }}"
+        name: default
+      register: verify_account
+      until: verify_account.resources | default([]) | length > 0
+      retries: 30
+      delay: 2
+
     - name: Create a volume of each class and a pod that writes to it
       kubernetes.core.k8s:
         kubeconfig: "{{ homelab_kubeconfig }}"

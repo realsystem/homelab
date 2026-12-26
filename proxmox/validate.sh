@@ -33,7 +33,7 @@ check() { # check "description" command...
   fi
 }
 guest() { # guest IP command-string
-  ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new "$C_ADMIN_USER@$1" "$2"
+  guest_ssh "$C_ADMIN_USER@$1" "$2"
 }
 vm_running() { grep -q running <<<"$(on_node qm status "$VM_ID")"; }
 agent_reports_ip() { grep -qF "\"${VM_IP%/*}\"" <<<"$(on_node qm agent "$VM_ID" network-get-interfaces)"; }

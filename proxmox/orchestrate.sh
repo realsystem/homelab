@@ -26,7 +26,7 @@ need python3
 [ "$DRY_RUN" = 1 ] || need ssh
 inv validate >/dev/null
 # New VMs have unknown host keys: accept them on first contact, never a changed one.
-export ANSIBLE_SSH_COMMON_ARGS="${ANSIBLE_SSH_COMMON_ARGS:--o StrictHostKeyChecking=accept-new}"
+export ANSIBLE_SSH_COMMON_ARGS="${ANSIBLE_SSH_COMMON_ARGS:-$(printf '%q ' "${guest_opts[@]}")}"
 export ANSIBLE_HOST_KEY_CHECKING=True  # ansible.cfg turns it off; keys travel over this link
 
 play() {

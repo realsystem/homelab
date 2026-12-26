@@ -39,7 +39,7 @@ if [ "$DRY_RUN" = 1 ]; then
 elif [ "$(hostname -s)" = "$VM_NODE" ]; then
   install -m 0644 "$PVE_DIR/template/vendor-data.cfg" "$snippet_path"
 else
-  ssh -o BatchMode=yes "$NODE_SSH" "cat > $(printf '%q' "$snippet_path")" < "$PVE_DIR/template/vendor-data.cfg"
+  node_ssh "$NODE_SSH" "cat > $(printf '%q' "$snippet_path")" < "$PVE_DIR/template/vendor-data.cfg"
 fi
 
 if on_node qm status "$id" >/dev/null 2>&1; then

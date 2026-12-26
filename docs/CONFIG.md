@@ -58,7 +58,7 @@ overlay includes `platform/components/expose-private/<mode>`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `homelab_lan_enabled` | `false` | MetalLB layer-2 pool plus one shared Envoy Gateway |
-| `homelab_lan_pool` | empty | Free LAN range outside your router's DHCP range, e.g. `a.b.c.240-a.b.c.249` |
+| `homelab_lan_pool` | empty | Free LAN range outside your router's DHCP range, e.g. `a.b.c.240-a.b.c.249`. A range that is not part of your LAN also works if your router (or each device) has a static route to it through the server's address |
 | `homelab_lan_gateway_ip` | empty | Address of the shared Gateway, from that pool |
 | `homelab_lan_domain` | empty | Set it (e.g. `lab.home.arpa`) to serve HTTPS for `*.<domain>` from an internal CA; needs a wildcard DNS record (RUNBOOKS.md) |
 

@@ -19,6 +19,7 @@ case "$cmd" in
   set) while [ $# -gt 0 ]; do set_key "${1#--}" "$2"; shift 2; done ;;
   template) set_key template 1 ;;
   start) : > "$f.run" ;;
+  agent) sed -n 's/^ipconfig0: ip=\([^/]*\).*/"\1"/p' "$f" ;;
   shutdown) rm -f "$f.run" ;;
   destroy) rm -f "$f" "$f.run" ;;
   *) exit 1 ;;

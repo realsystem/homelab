@@ -3,7 +3,7 @@
 # Runs on YOUR computer, not on the node and not on the boot server: settings and secrets stay here, in
 # $REBUILD_DIR (default ~/.homelab/rebuild). Guide: docs/proxmox/REBUILD.md.
 #
-# Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | disarm
+# Usage: rebuild.sh [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | k3s | disarm
 #   check    read the settings, test the SSH key, reach the boot server and the BMC; changes nothing
 #   host     ERASES the node's boot disk SERIAL and installs Proxmox on it through network boot
 #   setup    package sources, updates, boot options, packages, saved files, repository
@@ -13,6 +13,8 @@
 #   all      the four steps above in that order
 #   shelf    SWITCHES THE BACKUP SHELF ON for a few minutes: import its pool, make the tasks, switch it off,
 #            enable the timer. Not part of "all": be there when it runs (docs/proxmox/SHELF.md)
+#   k3s      make the k3s VM from $REBUILD_DIR/inventory.yml, deploy into it and test it. Never replaces a VM or
+#            a disk. Not part of "all" (docs/proxmox/REBUILD.md, "The k3s step")
 #   disarm   withdraw an install offer that was not used
 # Every step after "host" can be repeated.
 set -euo pipefail
@@ -244,10 +246,50 @@ shelf() { # --power-on
   log "tasks and timer are on. Test it once: systemctl start homelab-shelf"
 }
 
+k3s() {
+  local f h out nas=""
+  for f in inventory.yml instance.yml age.key; do [ -s "$dir/$f" ] || die "k3s needs $dir/$f (docs/proxmox/REBUILD.md)"; done
+  grep -q '^AGE-SECRET-KEY-' "$dir/age.key" || die "$dir/age.key is not an age key"
+  [ -z "$(find "$dir/age.key" -perm /077)" ] || die "others can read $dir/age.key: chmod 600 it"
+  for f in python3 ansible-playbook; do command -v "$f" >/dev/null || die "$f is missing on this computer"; done
+  check_key
+  # The same key and the same pinned host keys as this script, for every script and playbook below.
+  export INVENTORY="$dir/inventory.yml" PVE_ENV_FILE=/dev/null
+  export HOMELAB_SSH_KEY="$HOST_KEY" HOMELAB_KNOWN_HOSTS="$known" HOMELAB_GUEST_KNOWN_HOSTS="$dir/known_hosts.guests"
+  export HOMELAB_INSTANCE_FILE="$dir/instance.yml" HOMELAB_AGE_KEY_FILE="$dir/age.key"
+  python3 "$here/../lib/inventory.py" validate >/dev/null || die "fix $INVENTORY"
+
+  nas="$(node "[ ! -f $remote/.env ] || { . $remote/.env; echo \"\${TRUENAS_VMID:-}\"; }")" || die "no answer from the node at $ip"
+  for h in $(python3 "$here/../lib/inventory.py" hosts); do
+    out="$(python3 "$here/../lib/inventory.py" vars "$h")" || die "fix $INVENTORY"
+    eval "$out"
+    # Values that rebuild.env knows too.
+    [ "$VM_NODE" = "${HOST_FQDN%%.*}" ] || die "$h is on $VM_NODE in inventory.yml, but this node is ${HOST_FQDN%%.*} (HOST_FQDN)"
+    [ "$NODE_SSH" = "root@$ip" ] || die "proxmox_nodes.$VM_NODE.ssh must be root@$ip, as in HOST_CIDR"
+    [ "$C_GATEWAY" = "$HOST_GATEWAY" ] || die "gateway in inventory.yml differs from HOST_GATEWAY"
+    case "${VM_IP%/*}" in "$ip" | "${TRUENAS_CIDR%/*}") die "$h has the address of the node or of TrueNAS" ;; esac
+    cmp -s "${C_SSH_PUBLIC_KEY_FILE/#\~/$HOME}" "$HOST_KEY.pub" || die "ssh_public_key_file must be the public key of HOST_KEY"
+    out="$(node "bash -s -- $(printf '%q ' "$VM_ID" "$VM_HOST" "${VM_IP%/*}" "$VM_MEMORY" "$VM_OS_GIB" "$VM_EXTRA_DISKS" \
+      "$C_VM_STORAGE" "$C_SNIPPET_STORAGE" "$C_TEMPLATE_VMID" "$(sed -n 's/.*order=\([0-9]*\).*/\1/p' <<<"$VM_STARTUP")" "$C_MGMT_BRIDGE" "$nas")" \
+      < "$here/../vm/preflight.sh")" || die "could not check the node for $h"
+    ! grep '^problem: ' <<<"$out" >&2 || die "$h does not fit on $VM_NODE; nothing was changed"
+    # A new VM has a new host key. One that exists must show the key it had.
+    if [ "$out" = new ] && [ "$DRY_RUN" = 0 ] && [ -f "$HOMELAB_GUEST_KNOWN_HOSTS" ]; then
+      ssh-keygen -R "${VM_IP%/*}" -f "$HOMELAB_GUEST_KNOWN_HOSTS" >/dev/null 2>&1 || true
+    fi
+  done
+  # Prints the changes, and refuses a disk or controller that another VM has.
+  out="$("$here/../orchestrate.sh" --dry-run template vms)" || die "nothing was changed"
+  if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "$out"; log "would then prepare the VM, run ./deploy in it and validate"; return; fi
+  "$here/../orchestrate.sh" || die "stopped. What exists is kept; fix the cause and run this step again"
+  "$here/../validate.sh" || die "k3s is installed, but a check failed"
+  log "k3s works. Its admin kubeconfig: proxmox/out/kubeconfig"
+}
+
 case "${1:-}" in
-  check | setup | truenas | storage | disarm) [ "$1" = check ] || [ "$1" = disarm ] || [ "$DRY_RUN" = 1 ] || wait_ssh 600; "$1" ;;
+  check | setup | truenas | storage | k3s | disarm) [ "$1" = check ] || [ "$1" = disarm ] || [ "$DRY_RUN" = 1 ] || wait_ssh 600; "$1" ;;
   host) shift; host "$@" ;;
   shelf) shift; shelf "$@" ;;
   all) shift; host "$@"; setup; truenas; storage ;;
-  *) die "usage: $0 [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | disarm" ;;
+  *) die "usage: $0 [--dry-run] check | host --erase SERIAL | setup | truenas | storage | all --erase SERIAL | shelf --power-on | k3s | disarm" ;;
 esac

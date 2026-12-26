@@ -67,6 +67,8 @@ jobs:
         run: proxmox/tests/truenas.sh
       - name: Unattended rebuild, offline tests
         run: proxmox/tests/rebuild.sh
+      - name: Test the k3s step
+        run: proxmox/tests/k3s.sh
 
   manifests:
     runs-on: ubuntu-latest
