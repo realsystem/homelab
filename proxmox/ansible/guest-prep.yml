@@ -20,6 +20,10 @@
   hosts: k3s_cluster
   become: true
   gather_facts: true
+  vars:
+    prep_physical: "{{ vm.physical | default(false) }}"
+    # A physical worker has no virtual watchdog, and no pools: volumes live on the server.
+    prep_modules: "{{ ['overlay', 'br_netfilter', 'nf_conntrack', 'vxlan'] + ([] if prep_physical else ['i6300esb', 'zfs']) }}"
   tasks:
     - name: Require a running guest agent
       ansible.builtin.systemd:
@@ -27,10 +31,11 @@
       register: prep_agent
       failed_when: prep_agent.status.ActiveState | default('') != 'active'
       check_mode: true
+      when: not prep_physical
 
     - name: Look for kernel modules the deploy needs
       ansible.builtin.command: "modinfo -n {{ item }}"
-      loop: [overlay, br_netfilter, nf_conntrack, vxlan, i6300esb, zfs]
+      loop: "{{ prep_modules }}"
       register: prep_modinfo
       changed_when: false
       failed_when: false
@@ -53,7 +58,7 @@
 
         - name: Require every module now
           ansible.builtin.command: "modinfo -n {{ item }}"
-          loop: [overlay, br_netfilter, nf_conntrack, vxlan, i6300esb, zfs]
+          loop: "{{ prep_modules }}"
           changed_when: false
           when: not ansible_check_mode
 
@@ -77,8 +82,8 @@
         path: "{{ item }}"
         marker: "# {mark} homelab cluster nodes"
         block: |
-          {% for h in groups['k3s_cluster'] %}
-          {{ hostvars[h].ansible_host }} {{ h }}
+          {% for h, address in pve_addresses.items() %}
+          {{ address }} {{ h }}
           {% endfor %}
       loop: [/etc/hosts, /etc/cloud/templates/hosts.debian.tmpl]
 

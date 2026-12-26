@@ -25,6 +25,7 @@
         - { role: pxe, src: boot.ipxe.j2, dest: http/boot.ipxe }
         - { role: pxe, src: auto-proxmox.ipxe.j2, dest: http/auto-proxmox.ipxe }
         - { role: pxe, src: auto-truenas.ipxe.j2, dest: http/auto-truenas.ipxe }
+        - { role: pxe, src: auto-ubuntu.ipxe.j2, dest: http/auto-ubuntu.ipxe }
         - { role: pxe, src: auto-installer-mode.toml.j2, dest: auto-installer-mode.toml }
         - { role: network, src: nftables.conf.j2, dest: nftables.conf }
 

@@ -135,7 +135,7 @@ waitfor() { # file, pattern, seconds
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
 }
 
-boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|autopve|autotn)
+boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|autopve|autotn|autoubuntu)
   echo "== $1, $2 ($accel)"
   local fw=() rom="" mon="$w/mon"
   if [ "$1" = uefi ]; then
@@ -164,6 +164,11 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|aut
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso=$(md5sum < "$w/http/proxmox/proxmox-auto.iso" | cut -c1-32) .*proxmox-start-auto-installer" "$w/serial.log" \
       || { echo "the unattended installer did not start with its ISO"; cat "$w/serial.log"; return 1; }
+  elif [ "$2" = autoubuntu ]; then
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    # In front of ---, or the installed system would start with these options too.
+    grep -q "PXE-TEST-BOOTED .*iso-url=$iso_url autoinstall ds=nocloud;s=http://192.0.2.10:8069/auto/ .*---" "$w/serial.log" \
+      || { echo "the unattended installer does not know its answers"; cat "$w/serial.log"; return 1; }
   elif [ "$2" = autotn ]; then
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "hook=$(md5sum < ansible/roles/pxe/files/truenas-live-bottom | cut -c1-32) .*fetch=" "$w/serial.log" || { cat "$w/serial.log"; return 1; }
@@ -201,7 +206,7 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|aut
 armed() { # firmware, kind: arm the test machine, boot it, and see that the offer is gone
   printf '#!ipxe\nchain http://192.0.2.10:8069/%s.ipxe\n' "$2" > "$w/http/auto/52-54-00-12-34-56.ipxe"
   oneshot > "$w/oneshot.log" & local watcher=$!; pids+=("$watcher")
-  boot "$1" "$([ "$2" = auto-proxmox ] && echo autopve || echo autotn)"
+  boot "$1" "$(case "$2" in auto-proxmox) echo autopve ;; auto-truenas) echo autotn ;; *) echo autoubuntu ;; esac)"
   wait "$watcher"
   [ -z "$(ls "$w/http/auto")" ] || { echo "still armed after one boot"; return 1; }
 }
@@ -209,6 +214,7 @@ armed() { # firmware, kind: arm the test machine, boot it, and see that the offe
 for fw in ${1:-bios uefi}; do
   armed "$fw" auto-proxmox
   armed "$fw" auto-truenas
+  armed "$fw" auto-ubuntu
   boot "$fw" local
   boot "$fw" ubuntu
   boot "$fw" proxmox

@@ -40,7 +40,7 @@ building and the power with node 1.
 2. `vzdump 110 --storage nas-backup --mode snapshot`.
 3. Bump `k3s_version` in Git. In the server VM: `git pull && sudo ./deploy upgrade`. It
    takes an etcd snapshot and ZFS snapshots, verifies, and puts the old binary back on failure.
-4. Workers: pull the same commit on your operator machine, then `proxmox/orchestrate.sh agents` drains, upgrades and uncordons one at a time.
+4. Workers: pull the same commit on your operator machine, then `proxmox/orchestrate.sh agents` drains, upgrades and uncordons one at a time. A physical one: `proxmox/rebuild/worker.sh join NAME`.
 5. `proxmox/validate.sh`.
 
 Rollback: [RUNBOOKS](../RUNBOOKS.md) ("An upgrade went wrong"). Last resort:

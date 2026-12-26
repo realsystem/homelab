@@ -73,6 +73,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 |---|---|---|
 | `homelab_ssh_port` | `22` | |
 | `homelab_ssh_allow_v4` / `_v6` | RFC1918 + tailnet range / ULA + link-local | Sources allowed to reach SSH |
+| `homelab_cluster_allow_v4` | `[]` | Worker addresses allowed to reach API, kubelet, flannel VXLAN and MetalLB gossip |
 
 ## Watchdog and alerts (ADR 0012, 0013)
 

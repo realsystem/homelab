@@ -54,7 +54,7 @@ vms:
       - /dev/disk/by-id/ata-EXAMPLE_4
     import_pools: []             # [bulk] when bringing the existing pool into the VM
 
-  # Optional worker. Needs patches/0001 (server firewall). No ZFS pools live here,
+  # Optional worker VM. No ZFS pools live here,
   # so keep it tainted: fast and bulk volumes exist only on the server.
   # - host: k3s-worker-1
   #   proxmox_node: pve1
@@ -70,3 +70,13 @@ vms:
   #   os_disk_gib: 60
   #   startup: {order: 2, up: 30, down: 90}
   #   extra_disks: []
+
+# Optional physical workers for rebuild/worker.sh (docs/proxmox/WORKER.md). install ERASES the disk with this serial number.
+# machines:
+#   - host: k3s-worker-1
+#     ip: 192.0.2.12/24
+#     boot_mac: "52:54:00:12:34:56"  # the card it boots from the network with
+#     disk_serial: WD-EXAMPLE1       # ID_SERIAL_SHORT of its system disk
+#     firmware: uefi                 # or bios
+#     labels: {homelab.io/pool: worker}
+#     taints: ["homelab.io/worker=true:NoSchedule"]

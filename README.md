@@ -1,13 +1,32 @@
 # homelab
 
-Software side of a single-node, bare-metal Kubernetes home lab (k3s on Ubuntu
-Server 26.04 LTS), including a reusable telemetry ingest module.
+A Kubernetes home lab built from scripts: k3s on Ubuntu Server 26.04 LTS, with ZFS storage, GitOps (Flux), a LAN
+gateway, backups and a telemetry ingest module. One server runs everything, on bare metal or in a VM on Proxmox VE. A
+second machine can join as a worker and stay off until it is needed.
 
-Status: deployed and running on the real server (k3s, ZFS pools, Flux layers, LAN
-Gateway, telemetry sink with alerts). Verified in CI (lint, manifests, a Docker lab with
-real k3s and Flux, the ingest conformance suite) and by real deploys. Grafana, off-site
-backup, UPS, the watchdog, upgrades and the restore drill are not yet run on hardware. See
-[AUTOMATION.md](docs/AUTOMATION.md) section 12 for exactly what is verified.
+The Proxmox node and the worker are installed over the network without questions, from an empty disk to a tested system.
+
+## Choose your setup
+
+| You have | Do | Guide |
+|---|---|---|
+| One machine for k3s only | install Ubuntu, then `sudo ./deploy` on it | [Quickstart](#quickstart) |
+| One machine for storage and k3s | Proxmox VE with a TrueNAS VM and a k3s VM | [Everything on Proxmox VE](#everything-on-proxmox-ve) |
+| A spare machine for more power now and then | a bare-metal worker, switched on demand | [Worker on demand](#worker-on-demand) |
+| A laptop with Docker | `lab/lab.sh up`: the platform with real k3s and Flux | [AUTOMATION](docs/AUTOMATION.md) |
+
+## Status
+
+| Part | Verified |
+|---|---|
+| `./deploy`: k3s, ZFS pools, Flux layers, LAN gateway | CI, and on real hardware on bare metal and in a VM |
+| Telemetry sink with alerts | CI, and on real hardware |
+| Proxmox node with TrueNAS, installed unattended | on real hardware |
+| Bare-metal worker, installed unattended | with the real installer in a test VM; first run on hardware in progress |
+| Off-site backup, UPS, hardware watchdog, upgrade with rollback, restore drill | **not yet on hardware** |
+
+Exactly what was tested, and how: [AUTOMATION section 12](docs/AUTOMATION.md) and
+[VALIDATION](docs/proxmox/VALIDATION.md#what-has-been-tested).
 
 ## Quickstart
 
@@ -36,28 +55,43 @@ stay as placeholders in `instance.yml` until you have the hardware (docs/HARDWAR
 Fewer than four HDDs: set `homelab_bulk_disk_count`. A small NVMe: lower
 `homelab_fast_min_free_gib` and the telemetry and registry-cache sizes (see CONFIG).
 
-## Optional: k3s in a VM on Proxmox VE
+## Everything on Proxmox VE
 
-Proxmox VE runs on the metal and the same `./deploy` runs inside a cloud-init VM. The layer
-in `proxmox/` builds the VM template, clones and prepares VMs, and can join worker VMs.
-One server VM has run on real hardware; workers, NFS and migration have not ([what is tested](docs/proxmox/VALIDATION.md#what-has-been-tested)).
+Proxmox VE runs on the metal, TrueNAS and k3s in VMs beside each other. The same `./deploy` runs inside the k3s VM. One
+small machine that stays on is the boot server; the scripts run on your computer, where the settings and keys stay.
 
-Installing Proxmox erases its target disk. If the server already holds data, read
-[MIGRATION](docs/proxmox/MIGRATION.md) first. Then:
+```sh
+sudo ./deploy pxe-server                                   # once, on the boot server
+proxmox/rebuild/rebuild.sh all --erase SERIAL              # Proxmox, TrueNAS VM, existing data pool imported
+proxmox/rebuild/rebuild.sh k3s                             # the k3s VM, deployed and tested
+```
 
-1. [Install Proxmox](docs/proxmox/INSTALL.md) and [prepare the hosts](docs/proxmox/HOST.md).
-2. [Create the VMs and deploy](proxmox/README.md).
-3. [Operate](docs/proxmox/OPERATIONS.md) and [validate](docs/proxmox/VALIDATION.md).
+`--erase` takes the serial number of the one disk that may be erased; any other disk stops the installation. Data disks
+belong to TrueNAS only. Settings and every step: [REBUILD](docs/proxmox/REBUILD.md). By hand instead:
+[install Proxmox](docs/proxmox/INSTALL.md), [prepare the host](docs/proxmox/HOST.md), [create the VMs](proxmox/README.md).
+Moving an existing server with data: [MIGRATION](docs/proxmox/MIGRATION.md) first.
 
-## Optional: install other machines over the network
+## Worker on demand
 
-`homelab_pxe_enabled: true` makes this server offer the Ubuntu installer to machines that
-boot from the network, next to your router's own DHCP. A machine left alone boots its own
-disk. Setup and troubleshooting: [RUNBOOKS](docs/RUNBOOKS.md#network-boot-install-another-machine).
+```sh
+proxmox/rebuild/worker.sh all NAME --erase SERIAL          # install Ubuntu over the network, join the cluster, test it
+proxmox/rebuild/worker.sh off NAME                         # move its pods away, remove it from the cluster, power off
+proxmox/rebuild/worker.sh on NAME                          # power on, wait until it is back
+```
+
+The cluster stays healthy while the worker is off. It needs a BMC (IPMI) and network boot. Volumes exist only on the
+server, so pods ask for the worker with a node selector: [WORKER](docs/proxmox/WORKER.md).
+
+## Install other machines over the network
+
+`homelab_pxe_enabled: true` makes the k3s server offer installers to machines that boot from the network, next to your
+router's own DHCP; `sudo ./deploy pxe-server` does it on a machine without k3s. The menu has Ubuntu Server, and Proxmox VE and
+TrueNAS if you name their ISOs. A machine left alone boots its own disk. Setup and troubleshooting:
+[RUNBOOKS](docs/RUNBOOKS.md#network-boot-install-another-machine).
 
 ## Telemetry ingest
 
-The real purpose of the server: remote sites push time series here
+Remote sites push time series here
 ([contract](docs/contracts/telemetry-ingest.md)). Everything is opt-in in `instance.yml`:
 
 ```
@@ -73,6 +107,10 @@ windows and per-source thresholds for the alerts are in [CONFIG](docs/CONFIG.md)
 connect a site, rotate a token, read the alerts and log in to Grafana is in
 [RUNBOOKS](docs/RUNBOOKS.md). Not built yet: client templates, MQTT.
 
+## Commands
+
+On the server:
+
 | Command | Does |
 |---|---|
 | `./deploy check` | read-only preflight |
@@ -80,6 +118,7 @@ connect a site, rotate a token, read the alerts and log in to Grafana is in
 | `./deploy status` | health report (writes and removes a small test volume in each class) |
 | `./deploy upgrade` | upgrade k3s to the pinned version; rolls back and alerts on failure |
 | `./deploy drift` | read-only check that the host matches the repo (also nightly) |
+| `./deploy pxe-server` | only the network boot server, on a machine without k3s |
 | `./deploy restore-drill` | restore every backup into scratch space and check it (also quarterly) |
 | `lab/lab.sh up \| verify \| down` | the platform in Docker on a laptop (Autonomy lab contract) |
 
@@ -90,8 +129,8 @@ connect a site, rotate a token, read the alerts and log in to Grafana is in
 - [Requirements](docs/REQUIREMENTS.md), [Telemetry ingest contract](docs/contracts/telemetry-ingest.md), [Conformance suite](tests/conformance/README.md)
 - This host is the home hub of [Autonomy](https://github.com/realsystem/autonomy) (ADR 0020)
 - [Telemetry ingest requirements](docs/requirements/telemetry-ingest.md)
-- Proxmox: [audit](docs/proxmox/AUDIT.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md), [backup shelf](docs/proxmox/SHELF.md)
-- [Decision records](docs/adr/) (0022 sink, 0023 alerts, 0024 Grafana, 0025 Proxmox VMs, proposed, 0028 network boot, proposed)
+- Proxmox: [rebuild](docs/proxmox/REBUILD.md), [worker](docs/proxmox/WORKER.md), [operate](docs/proxmox/OPERATIONS.md), [validate](docs/proxmox/VALIDATION.md), [install](docs/proxmox/INSTALL.md), [migration](docs/proxmox/MIGRATION.md), [backup shelf](docs/proxmox/SHELF.md), [audit](docs/proxmox/AUDIT.md)
+- [Decision records](docs/adr/README.md)
 
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;

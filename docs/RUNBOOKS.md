@@ -278,7 +278,7 @@ Secure Boot keys (`pre-enrolled-keys=0`), and `net0` after the disk in the boot 
 
 **Without questions.** Set `homelab_pxe_auto_operator` to your user on the boot server and deploy. The menu does
 not change. A machine is installed unattended only after `proxmox/rebuild/rebuild.sh` armed it for one boot:
-[REBUILD](proxmox/REBUILD.md). To see what is armed: `ls /srv/homelab-pxe/http/auto` (normally empty) and
+[REBUILD](proxmox/REBUILD.md), or `worker.sh` for a k3s worker: [WORKER](proxmox/WORKER.md). To see what is armed: `ls /srv/homelab-pxe/http/auto` (normally empty) and
 `journalctl -u homelab-pxe-oneshot`.
 
 ## Trust the internal CA on your devices

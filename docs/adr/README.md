@@ -38,3 +38,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0032](0032-truenas-by-script.md) | The TrueNAS VM and the shelf's settings are made by scripts | proposed |
 | [0033](0033-unattended-rebuild.md) | Unattended rebuild of a Proxmox node with TrueNAS, armed for one boot | proposed |
 | [0034](0034-k3s-beside-truenas.md) | k3s beside TrueNAS on one node, bulk pool on a virtual disk | proposed |
+| [0035](0035-bare-metal-worker.md) | A physical machine as k3s worker, installed over the network and switched on demand | proposed |

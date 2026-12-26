@@ -4,7 +4,7 @@ Proxmox VE runs on the metal. k3s runs in VMs built from an Ubuntu 26.04 cloud i
 Inside the server VM the repository's own `./deploy` runs as before. Nothing here
 replaces an Ansible role or a Flux layer.
 
-**Status:** `rebuild/`, `truenas/` and `host/00`, `10` and `20` have run on real hardware; the k3s VMs have not. See
+**Status:** `rebuild/`, `truenas/`, `host/00`, `10` and `20`, and one k3s server VM have run on real hardware; worker VMs and NFS have not. See
 [what was and was not tested](../docs/proxmox/VALIDATION.md#what-has-been-tested).
 
 ## Read first
@@ -16,13 +16,14 @@ replaces an Ansible role or a Flux layer.
 | [INSTALL](../docs/proxmox/INSTALL.md) | Installing Proxmox, including the 4U's rEFInd boot |
 | [HOST](../docs/proxmox/HOST.md) | Preparing the nodes |
 | [REBUILD](../docs/proxmox/REBUILD.md) | Wiping a node and getting it back unattended, with TrueNAS and its data pool |
+| [WORKER](../docs/proxmox/WORKER.md) | A physical machine as k3s worker, switched on demand |
 | [OPERATIONS](../docs/proxmox/OPERATIONS.md) | Storage, backup, upgrade, power |
 | [SHELF](../docs/proxmox/SHELF.md) | A backup shelf behind the TrueNAS VM, powered by a PDU |
 | [VALIDATION](../docs/proxmox/VALIDATION.md) | Checks and troubleshooting |
 
 ## From bare metal to k3s
 
-Three tools, each started by you. Network boot only delivers an installer; it knows nothing about VMs.
+Each step is started by you. Network boot only delivers an installer; it knows nothing about VMs.
 
 | Step | Command | Runs on | Result |
 |---|---|---|---|
@@ -31,6 +32,7 @@ Three tools, each started by you. Network boot only delivers an installer; it kn
 | 2. Node, by hand | the installer from the menu or a stick, then `proxmox/host/*.sh` | the node | Proxmox, prepared ([INSTALL](../docs/proxmox/INSTALL.md), [HOST](../docs/proxmox/HOST.md)) |
 | 3. k3s, beside TrueNAS | `proxmox/rebuild/rebuild.sh k3s` | your computer | checks, then `orchestrate.sh` and `validate.sh` ([the k3s step](../docs/proxmox/REBUILD.md#the-k3s-step)) |
 | 3. k3s, by hand | `proxmox/orchestrate.sh` | your computer | VMs; it runs plain `./deploy` inside the server VM |
+| 4. Worker, optional | `proxmox/rebuild/worker.sh all NAME --erase SERIAL` | your computer | Ubuntu on a physical machine, joined to the server ([WORKER](../docs/proxmox/WORKER.md)) |
 
 - **Nothing starts step 3 by itself**: `rebuild.sh all` stops at TrueNAS. What has run on real hardware: [VALIDATION](../docs/proxmox/VALIDATION.md#what-has-been-tested).
 - `rebuild.sh k3s` checks that `inventory.yml` agrees with `rebuild.env`. By hand you copy the node's name and address into
@@ -40,7 +42,7 @@ Three tools, each started by you. Network boot only delivers an installer; it kn
 
 ## Requirements
 
-- Operator machine: `ansible-core`, `python3-yaml`, `ssh`, the collections already
+- Operator machine: `ansible-core`, `python3-yaml`, `ssh`, for `worker.sh` also `python3-netaddr` and `ipmitool`, the collections already
   vendored in this repository.
 - Root SSH to each Proxmox node. Scripts in `host/` run on the node itself.
 
@@ -60,7 +62,7 @@ proxmox/validate.sh
 ```
 
 `repo_url` and `repo_ref` must point at a pushed branch that contains
-`platform/nfs-storage` (and the firewall patch if you use workers).
+`platform/nfs-storage`.
 
 ## Commands
 
@@ -73,7 +75,8 @@ proxmox/validate.sh
 | `vm/vm.sh rebuild <host> --yes [--unprotect]` | destroy, then create |
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
-| `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|shelf\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
+| `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|shelf\|k3s\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
+| `rebuild/worker.sh check\|install\|join\|all\|off\|on\|disarm NAME` | from your computer: a physical worker; `install` **erases the disk you name** |
 | `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
 | `truenas/setup.sh import` | import the existing main pool; never creates one |
 | `truenas/setup.sh disks\|pool --yes [--wipe]\|tasks` | the shelf's pool and tasks inside TrueNAS, through its API |
@@ -93,12 +96,12 @@ proxmox/
   examples/   inventory.example.yml  instance.vm.example.yml
   lib/        common.sh  truenas.sh  inventory.py
   template/   build-template.sh  vendor-data.cfg
-  vm/         vm.sh
-  host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
+  vm/         vm.sh  preflight.sh
+  rebuild/    rebuild.sh  worker.sh  rebuild.env.example
+  host/       00-base.sh  10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
   truenas/    vm.sh  setup.sh  install.sh  shelf.sh  homelab-shelf.service  homelab-shelf.timer
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
-  patches/    firewall change for workers, NOT applied
-  tests/      run.sh  mock/
+  tests/      run.sh  rebuild.sh  k3s.sh  worker.sh  truenas.sh  shelf.sh  mock/
 platform/nfs-storage/enabled/   bulk-nfs StorageClass (csi-driver-nfs)
 ```
 

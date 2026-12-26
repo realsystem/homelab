@@ -1,0 +1,12 @@
+#!ipxe
+# Managed by Ansible (ADR 0035). Installs Ubuntu Server WITHOUT ASKING, on the disk named in auto/user-data.
+# Reached only from an armed machine's own file; the menu has no entry for it.
+set base {{ pxe_base_url }}
+kernel ${base}/ubuntu/vmlinuz initrd=initrd ip=dhcp iso-url=${base}/ubuntu/{{ pxe_iso_name }} autoinstall ds=nocloud;s=${base}/auto/ console=tty0 console={{ homelab_pxe_serial_console }} --- || goto failed
+initrd --name initrd ${base}/ubuntu/initrd || goto failed
+boot || goto failed
+:failed
+echo Unattended install failed to start.
+imgfree
+sleep 5
+chain ${base}/boot.ipxe
