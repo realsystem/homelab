@@ -41,7 +41,11 @@ join under the same name by `worker.sh all` in 12 minutes. The other disk had th
 the installer stopped before the disk step, with zero writes to both disks. Then on a physical machine (legacy BIOS, IPMI, one hard disk):
 install 21 minutes, join, a web page served by a pod on it, `off` and `on` (2.5 minutes until Ready).
 
-**Not tested:** a physical worker with UEFI, the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
+**On demand (2026-12-25), on hardware ([ADR 0036](../adr/0036-on-demand.md)):** with `onboot` off no VM started with the node. A worker started without its
+server warned and powered itself off after 10 minutes; one that was switched off by its BMC left the cluster after about 3 minutes. From everything off, node,
+k3s VM and worker were `Ready` in about 6 minutes, started one after the other by Home Assistant.
+
+**Not tested:** a server that disappears while its worker runs, a physical worker with UEFI, the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
 `bulk-nfs` layer, worker VMs, migration, restoring k3s data after a node rebuild, LAN names with HTTPS and private exposure in a VM.
 
 ## Troubleshooting
