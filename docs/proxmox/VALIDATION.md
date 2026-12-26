@@ -24,7 +24,8 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 | TrueNAS VM, pool, tasks and timer: only listed unused disks, nothing existing changed | `proxmox/tests/truenas.sh` with stubs |
 | Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | k3s beside TrueNAS: refusals before any change, no disk for two VMs, a failure halfway, a repeated run | `proxmox/tests/k3s.sh` with a stub node |
-| Firewall patch | rendered: identical with an empty list; `nft -c` passes with one |
+| Physical worker: only the named disk, only a machine that is off, one offer at a time, emptied before it is switched off | `proxmox/tests/worker.sh` with stubs; CI `pxe`: an armed machine gets the Ubuntu installer with its answers |
+| Firewall for workers | rendered: identical with an empty list; `nft -c` passes with one |
 
 **Tested on hardware (2026-12-24):** controller passthrough to a TrueNAS VM, across a reboot of the host; the backup shelf with test data
 and its PDU ([SHELF](SHELF.md)).
@@ -36,7 +37,7 @@ address outside the LAN's own range answered through a static route to the VM. A
 Flux needs 2 to 3 minutes until every layer reads Ready again.
 
 **Not tested:** the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
-`bulk-nfs` layer, worker join, migration, restoring k3s data after a node rebuild, LAN names with HTTPS and private exposure in a VM.
+`bulk-nfs` layer, worker VMs, migration, restoring k3s data after a node rebuild, LAN names with HTTPS and private exposure in a VM.
 
 ## Troubleshooting
 
