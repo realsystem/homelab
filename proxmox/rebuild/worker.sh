@@ -139,6 +139,8 @@ install() { # --erase SERIAL
   check
   [ "$(power)" = off ] || die "$name is on: shut it down first, so that nothing is cut off"
   if [ "$DRY_RUN" = 1 ]; then log "would arm $M_BOOT_MAC and install with:"; user_data | sed 's/password: "[^"]*"/password: "..."/'; return; fi
+  # One set of answers at a time: another machine could take these, and with them erase nothing but wait forever.
+  [ -z "$(boot "ls -A '$auto_dir'" </dev/null)" ] || die "another install offer is waiting on the boot server: see $auto_dir there"
   user_data | boot "cat > '$auto_dir/user-data'"
   printf 'instance-id: %s-%s\n' "$name" "$(date +%s)" | boot "cat > '$auto_dir/meta-data'"
   printf '#!ipxe\nchain %s/auto-ubuntu.ipxe\n' "$PXE_URL" | boot "cat > '$auto_dir/$offer'"

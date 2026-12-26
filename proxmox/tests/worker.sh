@@ -127,6 +127,9 @@ diff <(printf '%s\n' 52-54-00-aa-00-40.ipxe meta-data user-data) "$work/offered"
 [ "$(grep -n '^bmc pxe' "$work/calls" | cut -d: -f1)" -lt "$(grep -n '^bmc on' "$work/calls" | cut -d: -f1)" ] || fail "order"
 [ -z "$(ls "$work/auto")" ] || fail "still armed"
 [ "$(grep -c '192.0.2.40' "$REBUILD_DIR/known_hosts.guests")$(grep -c NEW "$REBUILD_DIR/known_hosts.guests")" = 11 ] || fail "the new host key is not pinned"
+reset; touch "$work/auto/answer.toml"
+if w install w1 --erase WD-1; then fail "took the place of another installation"; fi
+[ "$(ls "$work/auto")$(grep -c 'bmc on' "$work/calls")" = answer.toml0 ] || fail "touched another machine's offer"
 reset
 if INSTALL=never MACHINE_INSTALL_TIMEOUT=1 w install w1 --erase WD-1; then fail "a failed installation reported as success"; fi
 [ -z "$(ls "$work/auto")" ] || fail "still armed after a failure"
