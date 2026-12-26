@@ -36,7 +36,12 @@ A second run passed again and left both VMs' settings unchanged. A third run tur
 address outside the LAN's own range answered through a static route to the VM. After a restart of the VM everything came back;
 Flux needs 2 to 3 minutes until every layer reads Ready again.
 
-**Not tested:** the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
+**Physical worker (2026-12-25), real Ubuntu 26.04 installer:** first in a VM with two disks: install, join, `off`, `on`, and a second install and
+join under the same name by `worker.sh all` in 12 minutes. The other disk had the same checksum afterwards. With a serial number that no disk has,
+the installer stopped before the disk step, with zero writes to both disks. Then on a physical machine (legacy BIOS, IPMI, one hard disk):
+install 21 minutes, join, a web page served by a pod on it, `off` and `on` (2.5 minutes until Ready).
+
+**Not tested:** a physical worker with UEFI, the step right after a node was rebuilt, physical bulk disks in the k3s VM, the storage NIC, NFS and the Flux
 `bulk-nfs` layer, worker VMs, migration, restoring k3s data after a node rebuild, LAN names with HTTPS and private exposure in a VM.
 
 ## Troubleshooting
