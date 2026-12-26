@@ -38,6 +38,7 @@ case "$*" in
 esac
 STUB
 stub ansible-playbook <<<$'#!/bin/sh\necho "play $*" >> "$W/calls"\ncase "$*" in *deploy.yml*) [ -n "${STAYS_CLOSED:-}" ] || touch "$W/open" ;; esac'
+stub ansible <<<$'#!/bin/sh\n[ -z "${NO_NETADDR:-}" ]'
 export PATH="$work/bin:$PATH"
 
 cat > "$REBUILD_DIR/rebuild.env" <<'SETTINGS'
@@ -90,6 +91,7 @@ inv 's/52:54:00:AA:00:40/52:54/'; no "a bad MAC address" "boot_mac must be" inst
 inv 's#192.0.2.40/24#192.0.2.30/24#'; no "the server's address" "must be used once" install w1 --erase WD-1
 export SERVER=down; no "no k3s server" "no answer from the k3s server" install w1 --erase WD-1
 echo on > "$work/power"; no "off without the server" "nothing was changed" off w1; unset SERVER
+export NO_NETADDR=1; no "an Ansible that cannot join" "netaddr" all w1 --erase WD-1; unset NO_NETADDR
 pass "a wrong disk, machine or moment is refused before any change"
 
 w --dry-run install w1 --erase WD-1 || fail "dry run"

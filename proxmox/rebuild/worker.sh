@@ -159,8 +159,14 @@ play() { # PLAYBOOK HOSTS
 allowed() { server "sudo nft list set inet homelab cluster_v4 2>/dev/null" | grep -qE "[ {]${ip//./\\.}[ ,}]"; }
 ready() { kubectl "wait node/$name --for=condition=Ready --timeout=5s"; }
 
+need_ansible() { # the join role needs a Python library that ansible-core does not bring
+  need ansible ansible-playbook
+  ANSIBLE_CONFIG="$REPO_DIR/ansible.cfg" ansible localhost -m debug -a 'msg={{ "192.0.2.1" | ansible.utils.ipwrap }}' >/dev/null 2>&1 </dev/null \
+    || die "Ansible on this computer lacks the Python library netaddr (apt install python3-netaddr, or pip install netaddr next to Ansible)"
+}
+
 join() {
-  command -v ansible-playbook >/dev/null || die "ansible-playbook is missing on this computer"
+  need_ansible
   if [ "$DRY_RUN" = 1 ]; then
     allowed || log "would run the deploy on the k3s server, to open its firewall for $ip"
     log "would prepare $name and join it to $SERVER_IP"; return
@@ -219,6 +225,6 @@ on() {
 case "$command" in
   check | off | on | disarm | join) "$command" ;;
   install) install "$@" ;;
-  all) install "$@"; if [ "$DRY_RUN" = 1 ]; then log "would then join it"; else join; fi ;;
+  all) need_ansible; install "$@"; if [ "$DRY_RUN" = 1 ]; then log "would then join it"; else join; fi ;;
   *) die "$usage" ;;
 esac

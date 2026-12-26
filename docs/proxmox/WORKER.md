@@ -2,7 +2,7 @@
 
 `proxmox/rebuild/worker.sh` turns a machine into a k3s worker without questions: it installs Ubuntu over the network,
 joins it to the server, and later switches it on and off ([ADR 0035](../adr/0035-bare-metal-worker.md)). It runs on your
-computer with the settings directory of [`rebuild.sh`](REBUILD.md).
+computer with the settings directory of [`rebuild.sh`](REBUILD.md), and needs `ansible-core`, `python3-netaddr`, `python3-yaml` and `ipmitool`.
 
 ## Prepare once
 
