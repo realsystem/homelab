@@ -71,6 +71,35 @@ Then follow [MIGRATION](MIGRATION.md) steps 3 and 4. The old host configuration 
 `/bulk/backups/host/etc/homelab/`. Rebuild the template alone with
 `proxmox/template/build-template.sh --force k3s-cp-1`.
 
+## Change the server VM's address
+
+k3s keeps its address in etcd and in its node record, so changing the VM alone leaves k3s broken. One server, no
+workers; done on real hardware on 2026-12-25. On the VM, with `OLD` and `NEW` as addresses:
+
+```sh
+sudo k3s etcd-snapshot save --name before-address-change
+sudo systemctl disable --now k3s
+sudo sed -i 's/OLD/NEW/g' /etc/rancher/k3s/config.yaml /etc/hosts /etc/cloud/templates/hosts.debian.tmpl  # write the dots in OLD as \.
+```
+
+On the node: `qm shutdown <id>`, `qm snapshot <id> before-address-change`, `qm set <id> --ipconfig0 ip=NEW/24,gw=<gateway>`,
+`qm start <id>`. Set the same address in `inventory.yml`. cloud-init sees a new instance and makes new SSH host keys. On the VM again:
+
+```sh
+sudo k3s server --cluster-reset      # keeps the data, renews etcd's own address; ends by itself
+sudo mkdir -p /etc/rancher/k3s/config.yaml.d
+echo 'disable-network-policy: true' | sudo tee /etc/rancher/k3s/config.yaml.d/99-temporary.yaml
+sudo systemctl enable --now k3s
+sudo k3s kubectl get nodes -o wide   # repeat until INTERNAL-IP is NEW
+sudo rm /etc/rancher/k3s/config.yaml.d/99-temporary.yaml && sudo systemctl restart k3s
+```
+
+Without the temporary file k3s stops after two seconds with `failed to find interface with specified node ip`: the
+network policy controller reads the old node record before the kubelet has renewed it.
+
+Finish with `rebuild.sh k3s` (or `orchestrate.sh` and `validate.sh`), change static routes that point at the old address,
+and delete the snapshot: `qm delsnapshot <id> before-address-change`.
+
 ## Power
 
 `vm.sh` sets `onboot=1` and the `startup` order from the inventory. Node 2 should be up
