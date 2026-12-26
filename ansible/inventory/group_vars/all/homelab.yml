@@ -61,6 +61,9 @@ homelab_ssh_allow_v4:
   - 172.16.0.0/12
   - 192.168.0.0/16
   - 100.64.0.0/10
+# Addresses of other k3s nodes (workers) allowed to reach the API, kubelet, VXLAN and MetalLB.
+# Empty on a single node: the rendered firewall is then the same as without this setting.
+homelab_cluster_allow_v4: []
 homelab_ssh_allow_v6:
   - fc00::/7
   - fe80::/10

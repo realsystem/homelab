@@ -1,5 +1,5 @@
 ---
-# Unattended installs (ADR 0033). Nothing here installs by itself: a machine is offered an installer only
+# Unattended installs (ADR 0033, 0035). Nothing here installs by itself: a machine is offered an installer only
 # while a file with its MAC address lies in pxe_auto_dir, and that file is removed after one download.
 - name: Install the tool that adds a file to an ISO
   ansible.builtin.apt:
@@ -56,7 +56,7 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [auto-proxmox, auto-truenas]
+  loop: [auto-proxmox, auto-truenas, auto-ubuntu]
 
 - name: Install the script that disarms
   ansible.builtin.copy:

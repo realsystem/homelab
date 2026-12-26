@@ -5,7 +5,7 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Require the server firewall to admit the agents (patches/0001)
+    - name: Require the server firewall to admit the agents
       ansible.builtin.command: nft list set inet homelab cluster_v4
       register: join_fw
       changed_when: false
@@ -17,8 +17,8 @@
       ansible.builtin.assert:
         that: join_fw.rc == 0
         fail_msg: >-
-          The server firewall drops agent traffic. Apply proxmox/patches/0001, set
-          homelab_cluster_allow_v4 in instance.yml to the agent addresses, and re-run the deploy.
+          The server firewall drops agent traffic. Run the deploy again (orchestrate.sh deploy): it admits the
+          workers of the inventory, unless homelab_cluster_allow_v4 in instance.yml says something else.
       when: groups['agent'] | length > 0 and not ansible_check_mode
 
     - name: Read the node token
@@ -67,6 +67,17 @@
           changed_when: true
           when: join_installed.rc == 0 and k3s_version not in join_installed.stdout
 
+        # A reinstalled machine has lost its node password; the server would refuse it under its old name.
+        - name: Forget an earlier machine of this name
+          ansible.builtin.command: "k3s kubectl delete --ignore-not-found {{ item }}"
+          delegate_to: "{{ join_server }}"
+          loop:
+            - "node/{{ inventory_hostname }}"
+            - "-n kube-system secret/{{ inventory_hostname }}.node-password.k3s"
+          register: join_forget
+          changed_when: "'deleted' in join_forget.stdout"
+          when: join_installed.rc != 0
+
         - name: Install k3s prerequisites
           ansible.builtin.include_role:
             name: k3s.orchestration.prereq
@@ -77,9 +88,12 @@
           vars:
             api_endpoint: "{{ hostvars[join_server].ansible_host }}"
             token: "{{ hostvars[join_server].join_token.content | b64decode | trim }}"
+            # Labels and taints also here: the node has them from the first moment, and again after it was removed.
             agent_config_yaml: |
               node-name: {{ inventory_hostname }}
               node-ip: {{ ansible_host }}
+              node-label: {{ vm.labels | default({}) | dict2items | map(attribute='key') | zip(vm.labels | default({}) | dict2items | map(attribute='value')) | map('join', '=') | list | to_json }}
+              node-taint: {{ vm.taints | default([]) | to_json }}
 
         - name: Wait for the node to be Ready
           ansible.builtin.command: "k3s kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout=300s"

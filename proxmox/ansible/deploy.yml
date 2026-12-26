@@ -7,6 +7,7 @@
   vars:
     deploy_dir: "/home/{{ pve_cluster.admin_user }}/homelab"
     deploy_instance: "{{ lookup('ansible.builtin.env', 'HOMELAB_INSTANCE_FILE') }}"
+    deploy_values: "{{ lookup('ansible.builtin.file', deploy_instance) }}"
     deploy_age: "{{ lookup('ansible.builtin.env', 'HOMELAB_AGE_KEY_FILE') }}"
     deploy_signing: "{{ lookup('ansible.builtin.env', 'HOMELAB_GIT_SIGNING_KEY_FILE') }}"
   tasks:
@@ -35,9 +36,14 @@
         state: directory
         mode: "0700"
 
+    # The server's firewall admits the workers of the inventory, unless the instance file has a list of its own.
     - name: Install the instance values
       ansible.builtin.copy:
-        src: "{{ deploy_instance }}"
+        content: |
+          {{ deploy_values }}
+          {% if pve_workers_v4 | length > 0 and 'homelab_cluster_allow_v4' not in deploy_values %}
+          homelab_cluster_allow_v4: {{ pve_workers_v4 | to_json }}
+          {% endif %}
         dest: /etc/homelab/instance.yml
         mode: "0600"
 

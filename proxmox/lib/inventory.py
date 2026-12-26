@@ -85,6 +85,27 @@ def validate(inv):
         serials = [d.get("serial") for d in vm.get("extra_disks") or []]
         if len(serials) != len(set(serials)):
             errors.append(f"{name}: extra_disks serials must differ")
+    for machine in inv.get("machines") or []:
+        name = machine.get("host", "?")
+        if not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", str(name)) or name in seen_hosts:
+            errors.append(f"{name}: host must be a lowercase DNS label that is used once")
+        seen_hosts.add(name)
+        try:
+            iface = ipaddress.ip_interface(machine.get("ip"))
+            if "/" not in str(machine["ip"]) or iface.ip in seen_ips:
+                errors.append(f"{name}: ip needs a prefix length and must be used once")
+            seen_ips.add(iface.ip)
+            if not examples_ok and any(iface.ip in n for n in DOC_NETS):
+                errors.append(f"{name}: ip is still an example address")
+        except ValueError:
+            errors.append(f"{name}: ip is not address/prefix")
+        if not re.fullmatch(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", str(machine.get("boot_mac"))):
+            errors.append(f"{name}: boot_mac must be the MAC address of the card it boots from the network with")
+        # It ends up in a shell command and a file name pattern of the installer.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,}", str(machine.get("disk_serial"))):
+            errors.append(f"{name}: disk_serial must be the ID_SERIAL_SHORT of its system disk")
+        if machine.get("firmware", "uefi") not in ("uefi", "bios"):
+            errors.append(f"{name}: firmware must be uefi or bios")
     servers = [v for v in vms if v.get("role") == "server"]
     if len(servers) != 1:
         errors.append("exactly one server: ADR 0001 (two etcd members lower availability)")
@@ -126,6 +147,19 @@ def shell_vars(inv, host):
     return "\n".join(f"{k}={shlex.quote(str(v))}" for k, v in out.items())
 
 
+def machine_vars(inv, host):
+    machine = next((m for m in inv.get("machines") or [] if m["host"] == host), None)
+    if machine is None:
+        sys.exit(f"{host} is not listed under machines")
+    server = next(v for v in inv["vms"] if v["role"] == "server")
+    out = {
+        "M_IP": machine["ip"], "M_BOOT_MAC": machine["boot_mac"], "M_DISK_SERIAL": machine["disk_serial"],
+        "M_FIRMWARE": machine.get("firmware", "uefi"), "C_ADMIN_USER": inv["cluster"]["admin_user"],
+        "C_SEARCHDOMAIN": inv["cluster"].get("searchdomain") or "home.arpa", "SERVER_IP": server["ip"].split("/")[0],
+    }
+    return "\n".join(f"{k}={shlex.quote(str(v))}" for k, v in out.items())
+
+
 def ansible_inventory(inv):
     cluster = inv["cluster"]
     hostvars = {}
@@ -135,9 +169,21 @@ def ansible_inventory(inv):
         }
     server = [v["host"] for v in inv["vms"] if v["role"] == "server"]
     agent = [v["host"] for v in inv["vms"] if v["role"] == "agent"]
+    machines = inv.get("machines") or []
+    # A physical worker may be off, so playbooks see only the ones named by the caller (rebuild/worker.sh).
+    for machine in machines:
+        if machine["host"] in os.environ.get("HOMELAB_MACHINES", "").split():
+            hostvars[machine["host"]] = {
+                "ansible_host": machine["ip"].split("/")[0], "ansible_user": cluster["admin_user"],
+                "vm": {**machine, "physical": True},
+            }
+            agent.append(machine["host"])
+    # Names and firewall are for all of them, on or off.
+    addresses = {v["host"]: v["ip"].split("/")[0] for v in inv["vms"] + machines}
+    workers = [a for h, a in addresses.items() if h not in server]
     return {
         "_meta": {"hostvars": hostvars},
-        "all": {"vars": {"pve_cluster": cluster}},
+        "all": {"vars": {"pve_cluster": cluster, "pve_addresses": addresses, "pve_workers_v4": workers}},
         "server": {"hosts": server},
         "agent": {"hosts": agent},
         "k3s_cluster": {"children": ["server", "agent"]},
@@ -162,8 +208,10 @@ def main(argv):
         print("\n".join(v["host"] for v in ordered if not role or v["role"] == role))
     elif command == "vars":
         print(shell_vars(inv, argv[2]))
+    elif command == "machine":
+        print(machine_vars(inv, argv[2]))
     else:
-        sys.exit("usage: inventory.py validate | hosts [role] | vars <host> | --list")
+        sys.exit("usage: inventory.py validate | hosts [role] | vars <host> | machine <host> | --list")
 
 
 if __name__ == "__main__":
