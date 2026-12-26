@@ -34,7 +34,7 @@ The existing server is described as deployed and holding data. Read
 | Node IP / name | default-route IPv4; hostname | Static address from cloud-init on the first NIC. Keep the old hostname when migrating |
 | Swap | `base` turns it off | No change |
 | sysctl | `base` sets forwarding, inotify, swappiness | `guest-prep.yml` adds `br_netfilter` and bridge sysctl |
-| Firewall | nftables table `inet homelab`, default drop. 6443 from loopback, pods, tailnet only | Server unchanged. **Workers are blocked** until patch 0001 |
+| Firewall | nftables table `inet homelab`, default drop. 6443 from loopback, pods, tailnet only | Workers of the inventory are admitted (`homelab_cluster_allow_v4`) |
 | `/etc/hosts`, DNS | Not managed by the repo | `guest-prep.yml` adds node names, also to the cloud-init template |
 | TLS SANs | k3s-io role adds the node IP | Extra names via a `config.yaml.d` drop-in (`tls-san+`) |
 | containerd / cgroups | k3s defaults; kubelet drop-in reserves memory incl. 8 GiB ZFS ARC | No change; size the VM with that in mind |
@@ -57,7 +57,7 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 | `deploy` | Unchanged | run inside the server VM by `deploy.yml` |
 | `ansible.cfg` | Unchanged | `host_key_checking=False` there; `orchestrate.sh` turns checking back on |
 | `ansible/inventory/hosts.yml`, `host_vars/home/vars.yml` | Unchanged | `home` stays the inventory alias; the node name is the VM hostname |
-| `ansible/inventory/group_vars/all/homelab.yml` | Patch 0001 | only with workers |
+| `ansible/inventory/group_vars/all/homelab.yml` | Changed | only with workers |
 | `ansible/requirements.yml` | Unchanged | |
 | `ansible/playbooks/site.yml`, `check.yml`, `status.yml`, `drift.yml` | Unchanged | |
 | `ansible/playbooks/upgrade.yml` | Review | upgrades the server only; run `orchestrate.sh agents` after |
@@ -69,7 +69,7 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 | `roles/power/*` | Shim | `homelab_ups_enabled: false` (the default) |
 | `roles/storage/tasks`, `defaults`, `templates/sanoid.conf.j2` | Shim | pre-made partition; existing `bulk` imported before the run |
 | `roles/network/tasks/*`, `defaults`, `handlers` | Unchanged | |
-| `roles/network/templates/nftables.conf.j2` | Patch 0001 | admit agents; renders identically when the list is empty |
+| `roles/network/templates/nftables.conf.j2` | Changed | admit agents; renders identically when the list is empty |
 | `roles/network/templates/wireguard.netplan.yaml.j2` | Review | unchanged; move the router's port forward to the VM address |
 | `roles/cluster/tasks/*`, `templates/*`, `defaults`, `handlers` | Unchanged | TLS SANs come from the drop-in |
 | `roles/gitops/*` | Unchanged | telemetry tokens live in `/etc/homelab/secrets`: restore them when migrating |
@@ -86,7 +86,7 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 | `lab/lab.sh`, `tests/*` | Unchanged | do not cover the Proxmox layer |
 | `.github/workflows/ci.yml` | Changed | shellcheck and offline tests for `proxmox/` |
 | `.gitleaks.toml`, `.yamllint`, `.ansible-lint`, `.sops.yaml` | Unchanged | |
-| `docs/CONFIG.md` | Patch 0001 | one row |
+| `docs/CONFIG.md` | Changed | one row |
 | `docs/adr/` | Changed | ADR 0025 and its index row |
 
 ## Hardware: check before buying or racking
@@ -102,63 +102,6 @@ VM), **Review** (check by hand), **Patch** (change proposed, not applied), **Cha
 
 ## Changes to existing files
 
-The CI checks and ADR 0025 are applied. One patch is still proposed and **not applied**:
-`0001-firewall-cluster-nodes.patch`, needed only for workers. Review it, then
-`git apply proxmox/patches/0001-firewall-cluster-nodes.patch`.
+The CI checks, ADR 0025 and the firewall change for workers ([ADR 0035](../adr/0035-bare-metal-worker.md)) are applied.
 
 New, beside the existing files: `proxmox/`, `platform/nfs-storage/`, `docs/proxmox/`.
-
-```diff
---- a/ansible/inventory/group_vars/all/homelab.yml	2026-12-21 22:11:50.936771046 -0800
-+++ b/ansible/inventory/group_vars/all/homelab.yml	2026-12-21 22:14:57.987498406 -0800
-@@ -61,6 +61,9 @@
-   - 172.16.0.0/12
-   - 192.168.0.0/16
-   - 100.64.0.0/10
-+# Addresses of other k3s nodes (workers) allowed to reach the API, kubelet, VXLAN and MetalLB.
-+# Empty on a single node: the rendered firewall is then the same as without this setting.
-+homelab_cluster_allow_v4: []
- homelab_ssh_allow_v6:
-   - fc00::/7
-   - fe80::/10
---- a/ansible/roles/network/templates/nftables.conf.j2	2026-12-21 22:11:50.939287979 -0800
-+++ b/ansible/roles/network/templates/nftables.conf.j2	2026-12-21 22:14:57.987125769 -0800
-@@ -18,6 +18,14 @@
- 		elements = { {{ homelab_ssh_allow_v6 | join(', ') }} }
- 	}
- 
-+{% if homelab_cluster_allow_v4 | length > 0 %}
-+	set cluster_v4 {
-+		type ipv4_addr
-+		flags interval
-+		elements = { {{ homelab_cluster_allow_v4 | join(', ') }} }
-+	}
-+
-+{% endif %}
- 	chain input {
- 		type filter hook input priority filter; policy drop;
- 
-@@ -43,6 +51,12 @@
- 		tcp dport {{ homelab_ssh_port }} ip saddr @ssh_v4 accept
- 		tcp dport {{ homelab_ssh_port }} ip6 saddr @ssh_v6 accept
- 
-+{% if homelab_cluster_allow_v4 | length > 0 %}
-+		# Other k3s nodes: API, kubelet, flannel VXLAN and MetalLB speaker gossip.
-+		ip saddr @cluster_v4 tcp dport { 6443, 7946, 10250 } accept
-+		ip saddr @cluster_v4 udp dport { 7946, 8472 } accept
-+
-+{% endif %}
- 		# DHCP client replies.
- 		udp dport 68 accept
- 		udp dport 546 accept
---- a/docs/CONFIG.md	2026-12-21 22:11:50.941157354 -0800
-+++ b/docs/CONFIG.md	2026-12-21 22:14:57.987326777 -0800
-@@ -73,6 +73,7 @@
- |---|---|---|
- | `homelab_ssh_port` | `22` | |
- | `homelab_ssh_allow_v4` / `_v6` | RFC1918 + tailnet range / ULA + link-local | Sources allowed to reach SSH |
-+| `homelab_cluster_allow_v4` | `[]` | Worker addresses allowed to reach API, kubelet, flannel VXLAN and MetalLB gossip |
- 
- ## Watchdog and alerts (ADR 0012, 0013)
- 
-```

@@ -69,6 +69,8 @@ jobs:
         run: proxmox/tests/rebuild.sh
       - name: Test the k3s step
         run: proxmox/tests/k3s.sh
+      - name: Test the worker script
+        run: proxmox/tests/worker.sh
 
   manifests:
     runs-on: ubuntu-latest

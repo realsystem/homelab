@@ -55,7 +55,7 @@ Flux needs 2 to 3 minutes until every layer reads Ready again.
 | `zpool import`: pool was in use by another system | not exported on the old host or VM | confirm nothing else has it, then `zpool import -f bulk` |
 | Pods hang on an NFS volume | node 2 down or stale handle | `hard` mounts wait; restore node 2, then delete the pod. Last resort `umount -f -l` |
 | `mount.nfs: access denied` | client not in `NAS_NFS_CLIENTS` | `zfs get sharenfs`; `exportfs -v` |
-| Worker never Ready | server firewall | patch 0001 and `homelab_cluster_allow_v4`; `sudo nft list set inet homelab cluster_v4` |
+| Worker never Ready | server firewall | the deploy admits the workers of the inventory (`homelab_cluster_allow_v4`); `sudo nft list set inet homelab cluster_v4` |
 | LAN address unreachable | Proxmox firewall filtering on the VM NIC | keep `firewall=0` on that NIC |
 | Large transfers stall, ping works | MTU mismatch | `ping -M do -s 8972`; lower to 1500 |
 | Heartbeat says backup stale after migration | replication failed | `journalctl -u homelab-replicate`; see MIGRATION step 3 |

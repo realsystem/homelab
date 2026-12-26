@@ -58,14 +58,14 @@ worker() { guest_ssh "$C_ADMIN_USER@$ip" "$1" </dev/null; }
 kubectl() { server "sudo k3s kubectl $1"; }
 power() { # on | off, or an error
   local said
-  said="$(machine_bmc status)" || die "the BMC of $name does not answer ($dir/machines/$name.env)"
+  said="$(machine_bmc status </dev/null)" || die "the BMC of $name does not answer ($dir/machines/$name.env)"
   case "$said" in *on) echo on ;; *off) echo off ;; *) die "the BMC does not say whether $name is on: '$said'" ;; esac
 }
 wait_for() { # SECONDS COMMAND...
   local end=$((SECONDS + $1)); shift
   until "$@" >/dev/null 2>&1; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 5; done
 }
-disarm() { boot "rm -f -- '$auto_dir/user-data' '$auto_dir/meta-data' '$auto_dir/$offer'"; }
+disarm() { boot "rm -f -- '$auto_dir/user-data' '$auto_dir/meta-data' '$auto_dir/$offer'" </dev/null; }
 
 user_data() { # the installer's answers. The password is random and nobody knows it: the way in is the SSH key.
   local hash
@@ -121,7 +121,7 @@ check() {
     rest="$(ssh-keygen -y -P '' -f "$HOST_KEY" 2>/dev/null </dev/null)" || die "cannot use $HOST_KEY without a question"
     [[ "$rest " == "$a $b "* ]] || die "$HOST_KEY and $HOST_KEY.pub are not a pair"
   fi
-  boot "test -w '$auto_dir' && test -f '$auto_dir/../auto-ubuntu.ipxe'" \
+  boot "test -w '$auto_dir' && test -f '$auto_dir/../auto-ubuntu.ipxe'" </dev/null \
     || die "the boot server is not ready for unattended Ubuntu installs (homelab_pxe_auto_operator, homelab_pxe_ubuntu_enabled)"
   server true || die "no answer from the k3s server at $SERVER_IP"
   log "SSH key, boot server and k3s server ready; BMC says: $(power)"
@@ -143,7 +143,7 @@ install() { # --erase SERIAL
   user_data | boot "cat > '$auto_dir/user-data'"
   printf 'instance-id: %s-%s\n' "$name" "$(date +%s)" | boot "cat > '$auto_dir/meta-data'"
   printf '#!ipxe\nchain %s/auto-ubuntu.ipxe\n' "$PXE_URL" | boot "cat > '$auto_dir/$offer'"
-  machine_bmc pxe; machine_bmc on
+  machine_bmc pxe </dev/null; machine_bmc on </dev/null
   log "installing Ubuntu on $M_DISK_SERIAL; about 10 to 25 minutes"
   if ! wait_for "${MACHINE_INSTALL_TIMEOUT:-2700}" installed; then disarm; die "no Ubuntu at $ip; look at the machine's console"; fi
   # The first contact is trusted; the key is pinned from then on.
@@ -211,7 +211,7 @@ is_off() { [ "$(power)" = off ]; }
 on() {
   if [ "$DRY_RUN" = 1 ]; then log "would switch $name on and wait for it"; return; fi
   server true || die "no answer from the k3s server at $SERVER_IP: start that one first"
-  [ "$(power)" = on ] || machine_bmc on
+  [ "$(power)" = on ] || machine_bmc on </dev/null
   wait_for 600 ready || die "$name did not come back to the cluster"
   kubectl "uncordon $name" >/dev/null
   log "$name is in the cluster"

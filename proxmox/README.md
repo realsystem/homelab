@@ -60,7 +60,7 @@ proxmox/validate.sh
 ```
 
 `repo_url` and `repo_ref` must point at a pushed branch that contains
-`platform/nfs-storage` (and the firewall patch if you use workers).
+`platform/nfs-storage`.
 
 ## Commands
 
@@ -97,7 +97,6 @@ proxmox/
   host/       10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
   truenas/    vm.sh  setup.sh  install.sh  shelf.sh  homelab-shelf.service  homelab-shelf.timer
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
-  patches/    firewall change for workers, NOT applied
   tests/      run.sh  mock/
 platform/nfs-storage/enabled/   bulk-nfs StorageClass (csi-driver-nfs)
 ```
