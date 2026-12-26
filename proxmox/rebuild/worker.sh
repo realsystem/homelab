@@ -27,7 +27,7 @@ for f in rebuild.env inventory.yml; do [ -f "$dir/$f" ] || { echo "ERROR: no $di
 boot() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$BOOT_SSH" "$1"; } # runs a command on the boot server; passes stdin
 # shellcheck source=/dev/null
 . "$dir/rebuild.env"
-: "${HOST_KEY:?}" "${HOST_GATEWAY:?}" "${HOST_DNS:?}" "${HOST_TIMEZONE:?}" "${PXE_URL:?}"
+: "${HOST_KEY:?}" "${HOST_GATEWAY:?}" "${HOST_DNS:?}" "${PXE_URL:?}"
 export HOMELAB_SSH_KEY="$HOST_KEY" HOMELAB_KNOWN_HOSTS="$dir/known_hosts"
 # shellcheck source-path=SCRIPTDIR source=../lib/common.sh
 . "$here/../lib/common.sh"
@@ -88,7 +88,6 @@ autoinstall:
       [ "\$exact" = 1 ] && [ "\$like" = 1 ]
   locale: en_US.UTF-8
   keyboard: {layout: us}
-  timezone: "$HOST_TIMEZONE"
   network:
     version: 2
     ethernets:

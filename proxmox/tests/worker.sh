@@ -41,7 +41,7 @@ stub ansible-playbook <<<$'#!/bin/sh\necho "play $*" >> "$W/calls"\ncase "$*" in
 export PATH="$work/bin:$PATH"
 
 cat > "$REBUILD_DIR/rebuild.env" <<'SETTINGS'
-HOST_GATEWAY=192.0.2.1 HOST_DNS=192.0.2.1 HOST_TIMEZONE=UTC HOST_KEY="$W/key" PXE_URL=http://192.0.2.10 PXE_AUTO_DIR="$W/auto"
+HOST_GATEWAY=192.0.2.1 HOST_DNS=192.0.2.1 HOST_KEY="$W/key" PXE_URL=http://192.0.2.10 PXE_AUTO_DIR="$W/auto"
 boot() { bash -c "$1"; }
 SETTINGS
 cat > "$REBUILD_DIR/machines/w1.env" <<'SETTINGS'
@@ -110,7 +110,7 @@ guard() { # DISK... as SERIAL_SHORT/SERIAL
   rm -rf "$work/sys"; mkdir -p "$work/sys/loop0"
   local d
   for d in "$@"; do mkdir -p "$work/sys/$((++n))"; printf 'ID_SERIAL=%s\nID_SERIAL_SHORT=%s\n' "${d#*/}" "${d%/*}" > "$work/sys/$n/p"; done
-  # shellcheck disable=SC2317  # called by the guard
+  # shellcheck disable=SC2317,SC2329  # called by the guard
   (udevadm() { cat "$work/sys/${5##*/}/p"; }; eval "$(sed "s#/sys/block#$work/sys#" "$work/guard")") >/dev/null 2>&1
 }
 n=0
