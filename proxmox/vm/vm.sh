@@ -85,7 +85,7 @@ create() {
 
   # balloon=0: PCI passthrough pins guest memory, and etcd dislikes reclaim.
   change_node qm set "$VM_ID" --cores "$VM_CORES" --memory "$VM_MEMORY" --balloon 0 --cpu host \
-    --onboot 1 ${VM_STARTUP:+--startup "$VM_STARTUP"} --tags "homelab;k3s-$VM_ROLE" --watchdog model=i6300esb,action=reset
+    --onboot "$VM_ONBOOT" ${VM_STARTUP:+--startup "$VM_STARTUP"} --tags "homelab;k3s-$VM_ROLE" --watchdog model=i6300esb,action=reset
   change_node qm set "$VM_ID" --ciuser "$C_ADMIN_USER" --sshkeys "$remote_key" --ciupgrade 0 \
     --cicustom "vendor=$C_SNIPPET_STORAGE:snippets/homelab-vendor.yaml" \
     --nameserver "$C_NAMESERVERS" ${C_SEARCHDOMAIN:+--searchdomain "$C_SEARCHDOMAIN"} \

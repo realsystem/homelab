@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs on the k3s server every minute: removes on-demand workers that have been away for REAPER_MINUTES, so that the
+# cluster is complete again however they were switched off (ADR 0036). Their pods move or wait; the machine registers
+# by itself at its next start. Only nodes with the label homelab.io/on-demand=true are ever touched.
+set -euo pipefail
+max=$((${REAPER_MINUTES:-3} * 60))
+nodes="$(k3s kubectl get nodes -l homelab.io/on-demand=true \
+  -o 'jsonpath={range .items[*]}{.metadata.name} {.status.conditions[?(@.type=="Ready")].status} {.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"\n"}{end}')"
+while read -r name ready since; do
+  if [ -z "$name" ] || [ "$ready" = True ] || [ -z "$since" ]; then continue; fi
+  away=$(($(date +%s) - $(date -d "$since" +%s)))
+  [ "$away" -ge "$max" ] || continue
+  echo "$name has been away for $away s: removing it from the cluster"
+  k3s kubectl delete node "$name" --ignore-not-found --timeout=30s
+done <<<"$nodes"

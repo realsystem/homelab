@@ -56,7 +56,7 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/ansible/files/homelab-worker-guard proxmox/ansible/files/homelab-worker-reaper proxmox/*.sh proxmox/*/*.sh
       - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs

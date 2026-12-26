@@ -42,6 +42,21 @@ proxmox/rebuild/worker.sh on k3s-worker-1
 
 After `install`, `join` can be repeated. `orchestrate.sh` and `validate.sh` do not wait for a machine that is off.
 
+## It shuts down without its cluster
+
+A worker that is not a `Ready` member of the cluster for 10 minutes powers itself off: after a start without the k3s server, and
+when the server goes away later ([ADR 0036](../adr/0036-on-demand.md)). It warns on the screen and to everybody logged in. To debug, on the worker:
+
+```sh
+sudo homelab-worker-guard hold      # stay on until the next start
+sudo homelab-worker-guard status    # joined or not, time left
+sudo homelab-worker-guard release   # watch again
+```
+
+The server removes a worker that has been away for 3 minutes, so power it off as you like; only `worker.sh off` moves its
+pods away first. Both are installed by `join`; for a worker from before, run `join` once more. Another wait:
+`systemctl edit homelab-worker-guard` with `Environment=GUARD_MINUTES=20`.
+
 ## Run a pod there
 
 Volumes live on the server, so the worker takes only pods that ask for it:

@@ -102,7 +102,8 @@ and delete the snapshot: `qm delsnapshot <id> before-address-change`.
 
 ## Power
 
-`vm.sh` sets `onboot=1` and the `startup` order from the inventory. Node 2 should be up
+`vm.sh` sets `onboot` (default on) and the `startup` order from the inventory. With `onboot: false`, and `TRUENAS_ONBOOT=0` for
+TrueNAS, VMs start on demand: `qm start <id>`, or Home Assistant ([ADR 0036](../adr/0036-on-demand.md)). The backup shelf needs TrueNAS running. Node 2 should be up
 before node 1 if volumes live on NFS; Proxmox orders only VMs on one node, so power node 2
 first.
 

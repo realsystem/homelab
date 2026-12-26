@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Runs on a physical worker: when it has not been a Ready member of the cluster for GUARD_MINUTES, it shuts the
+# machine down (ADR 0036). Also right after a start, so a worker without its k3s server does not stay on for nothing.
+#   homelab-worker-guard run      the service
+#   homelab-worker-guard status   joined or not, and the time left
+#   homelab-worker-guard hold     keep the machine on, until the next start or "release"
+#   homelab-worker-guard release  watch again; the full time starts anew
+set -uo pipefail
+run_dir="${GUARD_RUN_DIR:-/run/homelab-worker-guard}" # empty after every start
+kubeconfig="${GUARD_KUBECONFIG:-/var/lib/rancher/k3s/agent/kubelet.kubeconfig}"
+limit=$((${GUARD_MINUTES:-10} * 60)) every="${GUARD_INTERVAL:-15}"
+
+say() { # everybody logged in, the screen and the log
+  logger -t homelab-worker-guard -- "$*"
+  wall "homelab-worker-guard: $*" 2>/dev/null
+  echo "homelab-worker-guard: $*" > "${GUARD_CONSOLE:-/dev/console}" 2>/dev/null
+  return 0
+}
+
+state() { # joined | removed | away. The node's own login may read its own node, nothing else is needed.
+  local out name
+  name="$(sed -n 's/^node-name: *//p' "${GUARD_K3S_CONFIG:-/etc/rancher/k3s/config.yaml}" 2>/dev/null)"
+  if out="$(timeout 12 k3s kubectl --kubeconfig "$kubeconfig" --request-timeout=8s get node "${name:-$(hostname)}" \
+    -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>&1)"; then
+    if [ "$out" = True ]; then echo joined; else echo away; fi
+  else
+    case "$out" in *NotFound*) echo removed ;; *) echo away ;; esac
+  fi
+}
+
+run() {
+  local last=$SECONDS now left warned=0 retried=-1000
+  mkdir -p "$run_dir"
+  while :; do
+    now="$(state)"
+    if [ "$now" = joined ]; then
+      [ "$warned" = 0 ] || say "this machine is in the cluster again; shutdown cancelled"
+      last=$SECONDS warned=0
+    elif [ -e "$run_dir/hold" ]; then
+      last=$SECONDS warned=0
+    else
+      # The server forgets a worker that was away; the agent registers again only when it starts.
+      if [ "$now" = removed ] && [ $((SECONDS - retried)) -ge 120 ]; then
+        retried=$SECONDS; systemctl restart --no-block k3s-agent
+      fi
+      left=$((limit - SECONDS + last))
+      if [ "$left" -le 0 ]; then
+        say "not in the k3s cluster for $((limit / 60)) minutes: shutting down now"
+        echo 0 > "$run_dir/left"
+        systemctl poweroff
+        return
+      fi
+      echo "$left" > "$run_dir/left"
+      # Quiet for the first minute: every normal start passes through here. Then a word every three minutes.
+      if [ $((SECONDS - last)) -ge $((warned * 180 + ${GUARD_QUIET:-60})) ]; then
+        warned=$((warned + 1))
+        say "this machine is not in the k3s cluster. Shutdown in $(((left + 59) / 60)) min; to keep it on: sudo homelab-worker-guard hold"
+      fi
+    fi
+    if [ "$now" = joined ] || [ -e "$run_dir/hold" ]; then rm -f "$run_dir/left"; fi
+    sleep "$every"
+  done
+}
+
+case "${1:-}" in
+  run) run ;;
+  status)
+    echo "cluster: $(state)"
+    if [ -e "$run_dir/hold" ]; then echo "guard: on hold until the next start"
+    elif [ -e "$run_dir/left" ]; then echo "guard: shutdown in $(cat "$run_dir/left") s"
+    else echo "guard: watching"; fi ;;
+  hold) mkdir -p "$run_dir" && touch "$run_dir/hold" && say "on hold: this machine stays on" ;;
+  release) rm -f "$run_dir/hold" && say "watching again" ;;
+  *) echo "usage: $0 run | status | hold | release" >&2; exit 2 ;;
+esac
