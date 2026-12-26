@@ -1,0 +1,9 @@
+[Unit]
+Description=Remove on-demand workers that are switched off from the cluster
+After=k3s.service
+Requisite=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-worker-reaper
+TimeoutStartSec=50

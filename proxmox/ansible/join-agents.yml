@@ -37,6 +37,9 @@
     - ../../ansible/inventory/group_vars/all/homelab.yml
   vars:
     join_server: "{{ groups['server'][0] }}"
+    join_physical: "{{ vm.physical | default(false) }}"
+    # A physical worker is on demand (ADR 0036): the server may remove it while it is away.
+    join_labels: "{{ vm.labels | default({}) | combine({'homelab.io/on-demand': 'true'} if join_physical else {}) }}"
   tasks:
     - name: Check this agent can reach the API (its address must be in homelab_cluster_allow_v4)
       ansible.builtin.wait_for:
@@ -92,7 +95,7 @@
             agent_config_yaml: |
               node-name: {{ inventory_hostname }}
               node-ip: {{ ansible_host }}
-              node-label: {{ vm.labels | default({}) | dict2items | map(attribute='key') | zip(vm.labels | default({}) | dict2items | map(attribute='value')) | map('join', '=') | list | to_json }}
+              node-label: {{ join_labels | dict2items | map(attribute='key') | zip(join_labels | dict2items | map(attribute='value')) | map('join', '=') | list | to_json }}
               node-taint: {{ vm.taints | default([]) | to_json }}
 
         - name: Wait for the node to be Ready
@@ -107,7 +110,7 @@
         - name: Apply labels
           ansible.builtin.command: "k3s kubectl label node {{ inventory_hostname }} {{ item.key }}={{ item.value }} --overwrite"
           delegate_to: "{{ join_server }}"
-          loop: "{{ vm.labels | default({}) | dict2items }}"
+          loop: "{{ join_labels | dict2items }}"
           register: join_label
           changed_when: "'not labeled' not in join_label.stdout and 'unchanged' not in join_label.stdout"
 
@@ -123,3 +126,43 @@
           delegate_to: "{{ join_server }}"
           register: join_uncordon
           changed_when: "'already' not in join_uncordon.stdout"
+
+        # Last, so that a machine that never joined stays on and can be looked at.
+        - name: Install the guard that shuts a worker down when it has no cluster
+          when: join_physical
+          block:
+            - name: Copy the guard and its service
+              ansible.builtin.copy:
+                src: "files/{{ item.name }}"
+                dest: "{{ item.dir }}/{{ item.name }}"
+                mode: "{{ item.mode }}"
+              loop:
+                - {name: homelab-worker-guard, dir: /usr/local/sbin, mode: "0755"}
+                - {name: homelab-worker-guard.service, dir: /etc/systemd/system, mode: "0644"}
+              register: join_guard
+
+            - name: Start the guard
+              ansible.builtin.systemd:
+                name: homelab-worker-guard
+                state: "{{ 'restarted' if join_guard is changed else 'started' }}"
+                enabled: true
+                daemon_reload: true
+
+            - name: Copy the server's cleaner for workers that are away
+              ansible.builtin.copy:
+                src: "files/{{ item.name }}"
+                dest: "{{ item.dir }}/{{ item.name }}"
+                mode: "{{ item.mode }}"
+              delegate_to: "{{ join_server }}"
+              loop:
+                - {name: homelab-worker-reaper, dir: /usr/local/sbin, mode: "0755"}
+                - {name: homelab-worker-reaper.service, dir: /etc/systemd/system, mode: "0644"}
+                - {name: homelab-worker-reaper.timer, dir: /etc/systemd/system, mode: "0644"}
+
+            - name: Start the cleaner's timer
+              ansible.builtin.systemd:
+                name: homelab-worker-reaper.timer
+                state: started
+                enabled: true
+                daemon_reload: true
+              delegate_to: "{{ join_server }}"

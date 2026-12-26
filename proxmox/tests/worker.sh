@@ -163,3 +163,31 @@ w off w1 || fail "off, repeated"
 w on w1 || fail "on"
 [ "$(cat "$work/power")" = on ] || fail "still off"
 pass "off empties the machine first and removes it from the cluster; on brings it back"
+
+# The guard, with a stub k3s that says what the test wants.
+stub k3s <<<$'#!/bin/sh\necho "$*" >> "$W/k3s"\ncase "$(cat "$W/node")" in joined) echo True ;; away) echo refused >&2; exit 1 ;; removed) echo "(NotFound)" >&2; exit 1 ;; notready) echo False ;; esac'
+stub systemctl <<<$'#!/bin/sh\necho "systemctl $*" >> "$W/calls"'
+stub logger <<<$'#!/bin/sh\nexit 0'
+stub wall <<<$'#!/bin/sh\nexit 0'
+guard_run() { # NODE-STATE SECONDS
+  echo "$1" > "$work/node"; : > "$work/calls"
+  GUARD_RUN_DIR="$work/run" GUARD_CONSOLE="$work/console" GUARD_INTERVAL=0.2 GUARD_QUIET=0 GUARD_MINUTES="${MINUTES:-0}" \
+    timeout "$2" bash "$root/ansible/files/homelab-worker-guard" "${3:-run}" > "$work/out" 2>&1 || [ $? = 124 ]
+}
+guard_run joined 1; if grep -q poweroff "$work/calls"; then fail "the guard switches off a worker that is in the cluster"; fi
+for s in away notready; do guard_run "$s" 3; grep -q '^systemctl poweroff' "$work/calls" || fail "the guard leaves a worker on without a cluster ($s)"; done
+MINUTES=10 guard_run away 1; if grep -q poweroff "$work/calls"; then fail "the guard does not wait"; fi
+grep -q 'Shutdown in 10 min' "$work/console" || fail "no warning on the screen"
+MINUTES=10 guard_run removed 1; [ "$(grep -c 'restart --no-block k3s-agent' "$work/calls")" = 1 ] || fail "a removed worker does not register again"
+guard_run away 2 hold; guard_run away 1; if grep -q poweroff "$work/calls"; then fail "the guard ignores hold"; fi
+guard_run away 2 release; guard_run away 3; grep -q '^systemctl poweroff' "$work/calls" || fail "release"
+pass "the guard shuts down a worker without a cluster, after the wait, unless it is on hold"
+
+ago() { date -u -d "-$1 seconds" +%Y-%m-%dT%H:%M:%SZ; }
+stub k3s <<<$'#!/bin/sh\ncase "$*" in *"get nodes"*) echo "$*" | grep -q on-demand=true && cat "$W/nodes" ;; *) echo "$*" >> "$W/calls" ;; esac'
+printf '%s\n' "here True $(ago 9000)" "gone Unknown $(ago 400)" "just Unknown $(ago 20)" "down False $(ago 400)" > "$work/nodes"; : > "$work/calls"
+bash "$root/ansible/files/homelab-worker-reaper" > "$work/out" || fail "the cleaner"
+[ "$(grep -oE 'delete node [a-z]+' "$work/calls" | tr '\n' ' ')" = "delete node gone delete node down " ] || fail "the cleaner removed the wrong nodes"
+: > "$work/nodes"; bash "$root/ansible/files/homelab-worker-reaper" > "$work/out" || fail "the cleaner without workers"
+pass "the server removes only on-demand workers that have been away for some minutes"
+

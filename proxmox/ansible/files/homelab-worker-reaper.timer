@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for on-demand workers that are switched off
+
+[Timer]
+# Not before the workers had time to report after a start of the server.
+OnActiveSec=5min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

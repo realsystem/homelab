@@ -41,6 +41,7 @@ vms:
     memory_mb: 49152
     os_disk_gib: 100
     startup: {order: 2, up: 60, down: 180}  # after a TrueNAS VM (order 1), and stopped before it
+    onboot: true                 # false: started on demand, not with the node
     extra_disks:
       - {purpose: fast, size_gib: 200, serial: hl-fast}  # >= used size of the old fast pool; must fit vm_storage
       # - {purpose: bulk, size_gib: 20, serial: hl-bulk}  # when the node's data disks belong to a TrueNAS VM

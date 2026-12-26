@@ -51,6 +51,8 @@ def validate(inv):
         seen_hosts.add(name)
         if vm.get("proxmox_node") not in nodes:
             errors.append(f"{name}: proxmox_node is not listed in proxmox_nodes")
+        if not isinstance(vm.get("onboot", True), bool):
+            errors.append(f"{name}: onboot must be true or false")
         if vm.get("role") not in ("server", "agent"):
             errors.append(f"{name}: role must be server or agent")
         for key in ("ip", "storage_ip"):
@@ -133,6 +135,7 @@ def shell_vars(inv, host):
         "VM_STORAGE_VLAN": vm.get("storage_vlan") or "", "VM_CORES": vm["cores"],
         "VM_MEMORY": vm["memory_mb"], "VM_OS_GIB": vm["os_disk_gib"],
         "VM_STARTUP": ",".join(f"{k}={startup[k]}" for k in ("order", "up", "down") if k in startup),
+        "VM_ONBOOT": int(vm.get("onboot", True)),
         "VM_EXTRA_DISKS": " ".join(f"{d['size_gib']}:{d['serial']}" for d in vm.get("extra_disks") or []),
         "VM_HOSTPCI": " ".join(vm.get("hostpci") or []),
         "VM_PASSTHROUGH": " ".join(vm.get("disk_passthrough") or []),

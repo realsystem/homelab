@@ -47,7 +47,8 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 | HL-039 | The backup shelf loses power only after its pool is exported; a failed backup is reported | M | `proxmox/tests/shelf.sh` (CI, stub TrueNAS and PDU); on hardware with test data | [A] |
 | HL-055 | An unattended install starts only on a machine armed for that one boot, and erases only the disk named by its serial number | M | CI `pxe` (armed machine), `proxmox/tests/rebuild.sh`, `proxmox/tests/worker.sh` | [V] |
 | HL-056 | No disk or controller is given to two VMs, and the k3s step never replaces a VM or disk; every refusal comes before the first change | M | `proxmox/tests/k3s.sh` (CI, stub node) | [V] |
-| HL-057 | A physical worker is switched off only when it is empty, and only its named disk can be erased | M | `proxmox/tests/worker.sh` (CI, stub machine) | [V] |
+| HL-057 | `worker.sh off` switches a physical worker off only when it is empty, and only its named disk can be erased | M | `proxmox/tests/worker.sh` (CI, stub machine) | [V] |
+| HL-058 | A physical worker without its cluster for 10 minutes shuts down, unless it is on hold; the server removes only on-demand workers that are away | M | `proxmox/tests/worker.sh` (CI, stubs) | [V] |
 | HL-036 | k3s crash loops stop after the configured limit and alert | S | systemd start limits on k3s | [V] |
 
 ## Telemetry ingest
