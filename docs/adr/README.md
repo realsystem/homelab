@@ -37,3 +37,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0031](0031-backup-shelf.md) | Backup shelf behind the TrueNAS VM, powered only during backups | proposed |
 | [0032](0032-truenas-by-script.md) | The TrueNAS VM and the shelf's settings are made by scripts | proposed |
 | [0033](0033-unattended-rebuild.md) | Unattended rebuild of a Proxmox node with TrueNAS, armed for one boot | proposed |
+| [0034](0034-k3s-beside-truenas.md) | k3s beside TrueNAS on one node, bulk pool on a virtual disk | proposed |

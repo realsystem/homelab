@@ -40,7 +40,7 @@ Fewer than four HDDs: set `homelab_bulk_disk_count`. A small NVMe: lower
 
 Proxmox VE runs on the metal and the same `./deploy` runs inside a cloud-init VM. The layer
 in `proxmox/` builds the VM template, clones and prepares VMs, and can join worker VMs.
-**Not yet run on Proxmox or on the hardware** ([what is tested](docs/proxmox/VALIDATION.md#what-has-been-tested)).
+One server VM has run on real hardware; workers, NFS and migration have not ([what is tested](docs/proxmox/VALIDATION.md#what-has-been-tested)).
 
 Installing Proxmox erases its target disk. If the server already holds data, read
 [MIGRATION](docs/proxmox/MIGRATION.md) first. Then:

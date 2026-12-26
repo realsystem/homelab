@@ -34,6 +34,33 @@ next_slot() {
 }
 has_key() { grep -q "^$1:" <<<"$(config)"; }
 
+# A disk or controller belongs to one VM: two that write to it destroy the pool. Before attaching one,
+# look for it in every other VM on the node, TrueNAS included, under any name it may have there.
+# shellcheck disable=SC2016  # runs on the node
+owners='kind=$1 want=$2 self=$3
+for f in "$4"/*.conf; do
+  [ -e "$f" ] || continue
+  [ "$f" != "$4/$self.conf" ] || continue
+  if [ "$kind" = pci ]; then
+    ! grep -qE "^hostpci[0-9]+: (.*[=;])?$want([,;]|\$)" "$f" || echo "used by ${f##*/}"
+  else
+    sed -nE "s#^(scsi|sata|virtio|ide)[0-9]+: (/dev/[^,]*).*#\2#p" "$f" | while read -r d; do
+      [ "$(readlink -m "$d")" != "$(readlink -m "$want")" ] || echo "used by ${f##*/}"
+    done
+  fi
+done
+echo checked'
+unowned() { # pci|disk DEVICE
+  local out want="$2"
+  if [ "$1" = pci ]; then # with or without the domain; a whole device overlaps each of its functions
+    want="${want#0000:}"
+    if [[ "$want" == *.* ]]; then want="(0000:)?${want%.*}(\\.${want##*.})?"; else want="(0000:)?$want(\\.[0-7])?"; fi
+  fi
+  out="$(on_node bash -c "$owners" _ "$1" "$want" "$VM_ID" "${QEMU_CONF_DIR:-/etc/pve/qemu-server}")" \
+    || die "cannot read the VMs on $VM_NODE"
+  [ "$out" = checked ] || die "$2 already belongs to another VM on $VM_NODE: ${out%%$'\n'*}"
+}
+
 create() {
   local cfg="" keyfile remote_key entry size serial path slot=""
   taken=""
@@ -53,7 +80,7 @@ create() {
   elif [ "$(hostname -s)" = "$VM_NODE" ]; then
     install -m 0600 "$keyfile" "$remote_key"
   else
-    ssh -o BatchMode=yes "$NODE_SSH" "cat > $remote_key" < "$keyfile"
+    node_ssh "$NODE_SSH" "cat > $remote_key" < "$keyfile"
   fi
 
   # balloon=0: PCI passthrough pins guest memory, and etcd dislikes reclaim.
@@ -87,11 +114,13 @@ create() {
     change_node qm set "$VM_ID" "--$slot" "$C_VM_STORAGE:$size,serial=$serial,discard=on,iothread=1,ssd=1"
   done
   for path in $VM_PASSTHROUGH; do
+    unowned disk "$path"
     attached "^scsi[0-9]+: ${path//./\\.}(,|\$)" && continue
     next_slot scsi
     change_node qm set "$VM_ID" "--$slot" "$path,backup=0"
   done
   for path in $VM_HOSTPCI; do
+    unowned pci "$path"
     attached "^hostpci[0-9]+: ${path//./\\.}(,|\$)" && continue
     next_slot hostpci
     change_node qm set "$VM_ID" "--$slot" "$path,pcie=1"

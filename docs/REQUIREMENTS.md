@@ -46,6 +46,7 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 | HL-038 | A nearly full pool or a telemetry sink that is down is reported | S | `homelab-heartbeat` checks, `homelab-selfcheck.timer` (hardware run pending) | [A] |
 | HL-039 | The backup shelf loses power only after its pool is exported; a failed backup is reported | M | `proxmox/tests/shelf.sh` (CI, stub TrueNAS and PDU); on hardware with test data | [A] |
 | HL-055 | An unattended install starts only on a machine armed for that one boot, and erases only the disk named by its serial number | M | CI `pxe` (armed machine), `proxmox/tests/rebuild.sh` | [V] |
+| HL-056 | No disk or controller is given to two VMs, and the k3s step never replaces a VM or disk; every refusal comes before the first change | M | `proxmox/tests/k3s.sh` (CI, stub node) | [V] |
 | HL-036 | k3s crash loops stop after the configured limit and alert | S | systemd start limits on k3s | [V] |
 
 ## Telemetry ingest

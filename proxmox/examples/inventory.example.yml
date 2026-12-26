@@ -40,10 +40,11 @@ vms:
     cores: 24
     memory_mb: 49152
     os_disk_gib: 100
-    startup: {order: 1, up: 60, down: 180}
+    startup: {order: 2, up: 60, down: 180}  # after a TrueNAS VM (order 1), and stopped before it
     extra_disks:
       - {purpose: fast, size_gib: 200, serial: hl-fast}  # >= used size of the old fast pool; must fit vm_storage
-    # The bulk pool's disks: one of these two is required. The deploy expects four by default
+      # - {purpose: bulk, size_gib: 20, serial: hl-bulk}  # when the node's data disks belong to a TrueNAS VM
+    # The bulk pool's disks: one of these two is required, or the virtual disk above, not both. The deploy expects four by default
     # (homelab_bulk_disk_count in instance.yml).
     hostpci: []                  # their controller, e.g. ["0000:00:11.4"], after host/20-passthrough.sh
     disk_passthrough:            # or the disks one by one (no SMART in the guest)

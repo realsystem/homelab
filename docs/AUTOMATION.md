@@ -195,6 +195,7 @@ The installer supports autoinstall; not needed for the first deploy.
 | Shell | `shellcheck` | CI `lint` |
 | Proxmox layer | `proxmox/tests/run.sh` with a stub `qm` | CI `lint` |
 | Backup shelf | `proxmox/tests/shelf.sh` with a stub TrueNAS and PDU | CI `lint` |
+| k3s beside TrueNAS (`rebuild.sh k3s`) | `proxmox/tests/k3s.sh` with a stub node | CI `lint` |
 | TrueNAS VM and setup | `proxmox/tests/truenas.sh` with a stub `qm` and TrueNAS | CI `lint` |
 | Manifests | `kubectl kustomize`, `flux envsubst`, `kubeconform` | CI `manifests` |
 | Alert rules | `vmalert-tool unittest` | CI `manifests` |
@@ -239,7 +240,7 @@ saying why.
 | **Telemetry ingest contract** (auth, line protocol, 12 h backfill, out of order, outage replay with a disk queue) | CI job `conformance` against VictoriaMetrics + vmauth |
 | ZFS pools, k3s, Flux layers, LAN Gateway and the telemetry sink with alerts, on the server | deployed and running (README; fixes from the first real deploy are in #6) |
 | Upgrade with rollback, restore drill, a rebuild, off-site backup, UPS, hardware watchdog, external heartbeat, signed tags | **not run on hardware** |
-| Proxmox layer (`proxmox/`) | offline tests with a stub `qm`; **not run on Proxmox** |
+| Proxmox layer (`proxmox/`) | offline tests with stubs; on 2026-12-25 `rebuild.sh k3s` made and validated one server VM beside TrueNAS on real Proxmox VE 9.3. **Not run:** workers, NFS, physical bulk disks, migration |
 | TrueNAS VM, pool, tasks and timer (`proxmox/truenas/vm.sh`, `setup.sh`, `install.sh`) | offline tests with stubs; on 2026-12-24 on real hardware: `vm.sh` found the existing VM and controllers and changed nothing, `setup.sh pool` made a mirror and refused a disk with partitions; **not run**: `vm.sh create`, `setup.sh tasks` and `install.sh` beyond `--dry-run` |
 | Unattended rebuild (`proxmox/rebuild/rebuild.sh`, armed network boot) | offline tests with stubs; CI `pxe` boots armed machines (BIOS and UEFI). On 2026-12-25 with the real installers (Proxmox VE 9.3-1, TrueNAS 25.10.10): twice in a VM, the second time with a boot disk and two data disks that differed only in their serial numbers, then on the real node, from power-on to imported pool in 18 minutes. Partitions, datasets, file list and sample checksums of the existing pool were the same before and after. The `shelf` step ran with stubs only |
 | Backup shelf (`proxmox/truenas/shelf.sh`) | offline tests with a stub TrueNAS API and PDU; on 2026-12-24 and 25 on a real TrueNAS 25.10.10 with a DS2246, two SSDs, an AP7930 PDU and 1 GB of test data: power on and off, import, snapshot, replication, export, refusal with an open file, restore with matching checksums; scrub; **not run**: a full-size backup, timer, notification |

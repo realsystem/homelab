@@ -89,6 +89,11 @@
   vars:
     prep_fast: "{{ vm.extra_disks | selectattr('purpose', 'equalto', 'fast') | first }}"
     prep_passthrough: "{{ (vm.hostpci | default([]) | length) > 0 }}"
+    prep_bulk: "{{ vm.extra_disks | selectattr('purpose', 'equalto', 'bulk') | list }}"
+    prep_bulk_dev: /dev/disk/by-partlabel/homelab-bulk
+    pve_pool_bulk: "{{ pve_cluster.pool_bulk | default('bulk') }}"  # homelab_pool_bulk, if you changed it
+  vars_files:
+    - ../../ansible/roles/storage/defaults/main.yml
   tasks:
     - name: Install the storage tools
       ansible.builtin.apt:
@@ -150,6 +155,63 @@
       ansible.builtin.command: "zpool import -d /dev/disk/by-id {{ item }}"
       loop: "{{ vm.import_pools | default([]) | difference(prep_pools.stdout_lines) }}"
       changed_when: true
+
+    # Without disks of its own (they belong to a storage VM), bulk is one virtual disk (ADR 0034). The pool is
+    # made here: the storage role builds pools from several physical disks, and uses a pool that exists.
+    - name: Make the bulk pool on its virtual disk
+      when: prep_bulk | length > 0 and pve_pool_bulk not in prep_pools.stdout_lines
+      block:
+        - name: Find the virtual disk for the bulk pool by its serial
+          ansible.builtin.shell:
+            cmd: "set -o pipefail; lsblk -dnro NAME,SERIAL | awk -v s={{ prep_bulk[0].serial | quote }} '$2 == s {print $1}'"
+            executable: /bin/bash
+          register: prep_bulk_disk
+          changed_when: false
+          check_mode: false
+
+        - name: Check for the labelled bulk partition
+          ansible.builtin.stat:
+            path: "{{ prep_bulk_dev }}"
+          register: prep_bulk_part
+
+        - name: Read signatures on the bulk disk or its partition
+          ansible.builtin.command: "wipefs --noheadings {{ prep_bulk_dev if prep_bulk_part.stat.exists else '/dev/' ~ prep_bulk_disk.stdout }}"
+          register: prep_bulk_sig
+          changed_when: false
+          check_mode: false
+
+        - name: Require exactly one such disk, and an empty one
+          ansible.builtin.assert:
+            that:
+              - prep_bulk_disk.stdout_lines | length == 1
+              - prep_bulk_sig.stdout | length == 0
+            fail_msg: "Disk {{ prep_bulk[0].serial }} is missing, or holds data but no imported pool {{ pve_pool_bulk }} (see: zpool import)"
+
+        - name: Create the homelab-bulk partition
+          community.general.parted:
+            device: "/dev/{{ prep_bulk_disk.stdout }}"
+            label: gpt
+            number: 1
+            name: homelab-bulk
+            part_start: 1MiB
+            part_end: 100%
+            state: present
+          when: not prep_bulk_part.stat.exists
+
+        - name: Wait for its device link
+          ansible.builtin.wait_for:
+            path: "{{ prep_bulk_dev }}"
+            timeout: 30
+          when: not ansible_check_mode
+
+        - name: Create the pool with the storage role's settings
+          community.general.zpool:
+            name: "{{ pve_pool_bulk }}"
+            vdevs:
+              - disks: ["{{ prep_bulk_dev }}"]
+            pool_properties: "{{ storage_pool_properties | combine({'ashift': 12}) }}"
+            filesystem_properties: "{{ storage_fs_properties }}"
+            state: present
 
     - name: Create the k3s config drop-in directory
       ansible.builtin.file:
