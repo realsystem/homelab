@@ -76,6 +76,52 @@
         sysctl_file: /etc/sysctl.d/80-homelab-vm.conf
       loop: [net.ipv4.ip_forward, net.bridge.bridge-nf-call-iptables]
 
+    # k3s-worker-1's ConnectX-3 Pro defaults to InfiniBand; its SFP+ port carries a DAC to the 5548P (te2/0/2)
+    # and must come up as Ethernet, including after a disk wipe and reinstall (worker.sh install).
+    - name: Look for a Mellanox ConnectX-3 VPI port
+      ansible.builtin.stat:
+        path: /sys/bus/pci/devices/0000:03:00.0/mlx4_port1
+      register: prep_mlx_port1
+      when: prep_physical
+
+    - name: Pin that port to Ethernet mode, now and at every boot
+      when: prep_physical and prep_mlx_port1.stat.exists | default(false)
+      block:
+        - name: Set it now
+          ansible.builtin.shell: echo eth > /sys/bus/pci/devices/0000:03:00.0/mlx4_port1
+          register: prep_mlx_now
+          changed_when: prep_mlx_now.rc == 0
+
+        - name: Install a systemd unit that pins it at boot
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/homelab-mlx-port1-eth.service
+            mode: "0644"
+            content: |
+              [Unit]
+              Description=Pin Mellanox ConnectX-3 port 1 to Ethernet mode (10G SFP+ DAC to the 5548P)
+              Before=network-pre.target
+              Wants=network-pre.target
+              ConditionPathExists=/sys/bus/pci/devices/0000:03:00.0/mlx4_port1
+
+              [Service]
+              Type=oneshot
+              ExecStart=/bin/sh -c "echo eth > /sys/bus/pci/devices/0000:03:00.0/mlx4_port1"
+              RemainAfterExit=true
+
+              [Install]
+              WantedBy=multi-user.target
+          register: prep_mlx_unit
+
+        - name: Reload systemd
+          ansible.builtin.systemd:
+            daemon_reload: true
+          when: prep_mlx_unit is changed  # noqa no-handler
+
+        - name: Enable the unit
+          ansible.builtin.systemd:
+            name: homelab-mlx-port1-eth.service
+            enabled: true
+
     # Proxmox sets manage_etc_hosts, so the template must carry the entries too.
     - name: Add cluster names to /etc/hosts and to the cloud-init template
       ansible.builtin.blockinfile:
