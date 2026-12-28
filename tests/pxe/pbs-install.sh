@@ -128,7 +128,7 @@ pbs setup
 on_pbs 'chronyc -n sources; timedatectl | grep "Time zone"; apt-get update 2>&1 | tail -n 3; getent shadow root | cut -d: -f2' | tee "$W/out"
 grep -qF "$(cat "$REBUILD_DIR/pbs.root.hash")" "$W/out" || bad "root's password"
 if grep -qi 'enterprise' "$W/out"; then bad "the enterprise repository is still used"; fi
-on_pbs 'cat /etc/chrony/sources.d/homelab.sources' | grep -q 0.pool.ntp.org || bad "time servers"
+on_pbs 'grep -q 0.pool.ntp.org /etc/chrony/sources.d/homelab.sources' || bad "time servers"
 
 step "datastore"
 if pbs datastore; then bad "made a datastore without --yes"; fi
@@ -151,6 +151,7 @@ touch /root/storage
 S
 pbs connect | tee "$W/out"
 pbs connect
+# shellcheck disable=SC2016  # expanded there
 on_pbs '. /root/client.env; set -e; s=$(proxmox-backup-client snapshot list --output-format json | jq -r ".[0] | \"host/test/\" + (.[\"backup-time\"] | todate)")
   rm -rf /root/r; proxmox-backup-client restore "$s" etc.pxar /root/r; cmp /etc/hostname /root/r/hostname; echo "restored $s"
   if proxmox-backup-client prune host/test --keep-last 1 2>&1; then echo "THE TOKEN CAN PRUNE"; fi' | tee "$W/out"
