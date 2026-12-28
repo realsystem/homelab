@@ -58,7 +58,9 @@ datastore() {
   [[ "$name" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]] || die "not a name for a datastore: $name"
   case "$layout" in
     ext4 | xfs) [ $# = 1 ] || die "$layout takes one disk, not $#" ;;
-    single | mirror | raid10 | raidz | raidz2 | raidz3) ;;
+    single | mirror | raid10 | raidz | raidz2 | raidz3) # the name is also the pool's
+      # zpool refuses these only after Proxmox has partitioned the disks, which then no longer count as empty.
+      case "$name" in mirror* | raidz* | draid* | spare* | log) die "ZFS reserves the pool name $name: choose another PBS_DATASTORE" ;; esac ;;
     *) die "layout must be ext4, xfs, single, mirror, raid10, raidz, raidz2 or raidz3" ;;
   esac
   if exists "$name"; then log "datastore $name exists; left as it is"; return; fi

@@ -184,13 +184,13 @@ setup() {
 datastore() { # [--yes | --reuse]
   local mode="${1:-}"
   case "$mode" in "" | --yes | --reuse) ;; *) die "$usage" ;; esac
-  : "${PBS_DATASTORE:?}" "${PBS_DATASTORE_DISKS:?}" "${PBS_DATASTORE_LAYOUT:?}"
+  : "${PBS_DATASTORE:?}" "${PBS_DATASTORE_DISKS:?}" "${PBS_DATASTORE_LAYOUT:?}" "${PBS_KEEP:?}"
   if [ "$DRY_RUN" = 1 ]; then mode=--dry-run; fi
   # shellcheck disable=SC2086
   remote datastore "$PBS_DATASTORE" "$PBS_DATASTORE_LAYOUT" "${mode:-ask}" $PBS_DATASTORE_DISKS
   [ "$DRY_RUN" = 0 ] || return 0
   # shellcheck disable=SC2086
-  remote jobs "$PBS_DATASTORE" "${PBS_GC_SCHEDULE:-daily}" "${PBS_PRUNE_SCHEDULE:-02:30}" "${PBS_VERIFY_SCHEDULE:-sat 05:00}" ${PBS_KEEP:?}
+  remote jobs "$PBS_DATASTORE" "${PBS_GC_SCHEDULE:-daily}" "${PBS_PRUNE_SCHEDULE:-02:30}" "${PBS_VERIFY_SCHEDULE:-sat 05:00}" $PBS_KEEP
 }
 
 node() { # the Proxmox VE node, with the host key that rebuild.sh pinned or your own SSH settings

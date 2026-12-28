@@ -121,6 +121,10 @@ if grep -q SECRET-1 "$work/calls" "$work/out"; then fail "the token is on a comm
 if grep -qE ' token |pvesm add' "$work/calls"; then fail "a second connect replaced the token"; fi
 pass "connect hands the token over once and shows it nowhere"
 
+reset; echo x > "$REBUILD_DIR/known_hosts.pbs"; set_ 'PBS_KEEP="--keep-daily 7"' ''
+no "a datastore without PBS_KEEP" "PBS_KEEP" datastore --yes
+pass "a datastore without its retention setting is refused before its disks are formatted"
+
 # pbs/server.sh with a stub system: SYS1 holds /, DATA1 and DATA2 are empty, OLD1 has a file system.
 stub lsblk <<'STUB'
 #!/usr/bin/env bash
@@ -167,6 +171,11 @@ TWIN=TWIN refuse "two disks with one number" "TWIN: 2" backup ext4 --yes TWIN
 refuse "a disk listed twice" "listed twice" backup mirror --yes DATA1 DATA1
 refuse "two disks for ext4" "takes one disk" backup ext4 --yes DATA1 DATA2
 refuse "reuse of empty disks" "nothing to reuse" backup ext4 --reuse DATA1
+for name in mirror mirrorx raidz2 draid1 spare log; do
+  refuse "the pool name $name" "ZFS reserves" "$name" mirror --yes DATA1 DATA2
+done
+s datastore logs mirror --dry-run DATA1 DATA2 || fail "a name that only begins like a reserved one"
+s datastore mirror ext4 --dry-run DATA1 || fail "ext4 has no reserved names"
 s datastore backup mirror --dry-run DATA1 DATA2 || fail "dry run"
 if grep -q 'pbm disk' "$work/calls"; then fail "a dry run formatted disks"; fi
 s datastore backup mirror --yes DATA1 DATA2 || fail "datastore"
