@@ -51,6 +51,31 @@ system: remove the storage in Proxmox VE (`pvesm remove pbs`; this deletes no ba
 
 **To use a disk that is not empty**, look at it first, then erase it yourself on the machine: `wipefs -a /dev/sdX`, for its partitions too.
 
+## Try it in a virtual machine first
+
+Without the machine, a VM on a Proxmox VE node can stand in for it, with your real boot server, LAN and node. It needs
+BIOS boot (SeaBIOS, machine `pc`), 8 GB without ballooning, an `e1000` card with a fixed MAC address, and virtual disks
+with their own `wwn=0x50014380000000NN` (the serial number is then `50014380000000NN`). Use a second settings directory
+(`REBUILD_DIR`), and in its `pbs.env` replace the BMC:
+
+```sh
+NODE=root@pve.home.arpa ID=9100
+pbs_bmc() { # status | pxe | on | off
+  case "$1" in
+    status) case "$(ssh -n "$NODE" qm status "$ID")" in *running) echo "Chassis Power is on" ;; *stopped) echo "Chassis Power is off" ;; *) return 1 ;; esac ;;
+    pxe) ssh -n "$NODE" "qm set $ID --boot 'order=net0;scsi0'" ;;
+    on) ssh -n "$NODE" "qm start $ID" ;;
+    off) ssh -n "$NODE" "qm shutdown $ID" ;;
+  esac
+}
+```
+
+- A CPU type with AES, such as `Westmere`, does not start on a node whose processor has AES switched off: use
+  `--cpu Westmere,flags=-aes`, and look at the node's BIOS setup.
+- The boot order stays, unlike a one-time network boot: the menu must then start the disk by itself.
+- QEMU's network card ROM is already iPXE, so `undionly.kpxe` is not loaded. A real card's ROM loads it first.
+- Restoring over a VM that was itself restored needs `qmrestore --allow-identity-mismatch 1`.
+
 ## HP ProLiant DL380 G7
 
 Not yet run on this hardware. In CI the same steps install the real ISO in a virtual machine with BIOS boot and a processor model from 2010.
@@ -78,4 +103,7 @@ interactive installer, which stops and asks before it writes.
 | the boot menu appears, or the old system | the one-time network boot did not work: check `PBS_FIRMWARE`, and network boot on that card in the BIOS |
 | "boot server is not ready" | `homelab_pxe_pbs_iso_url` or `homelab_pxe_auto_operator` is not set there, or not deployed |
 | the installer runs out of memory | it holds the whole ISO in memory. 8 GB was enough for 4.2-1 |
+| `setup` stops with "does not have a Release file" | the package server answered with an error. It passed when repeated; `setup` can be run again |
+| the boot server's deploy cannot resolve the ISO's host | a DNS failure there. It passed when repeated; check its resolver if it does not |
+| "Could not boot image" before the disk starts | normal after the menu's "Boot from the local disk": it hands over to the next boot device |
 | "not empty" | an old datastore: `--reuse`. Anything else: see above |
