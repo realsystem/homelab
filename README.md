@@ -12,6 +12,7 @@ The Proxmox node and the worker are installed over the network without questions
 |---|---|---|
 | One machine for k3s only | install Ubuntu, then `sudo ./deploy` on it | [Quickstart](#quickstart) |
 | One machine for storage and k3s | Proxmox VE with a TrueNAS VM and a k3s VM | [Everything on Proxmox VE](#everything-on-proxmox-ve) |
+| An old server for backups of the VMs | Proxmox Backup Server, installed over the network | [Backup server](#backup-server) |
 | A spare machine for more power now and then | a bare-metal worker, switched on demand | [Worker on demand](#worker-on-demand) |
 | A laptop with Docker | `lab/lab.sh up`: the platform with real k3s and Flux | [AUTOMATION](docs/AUTOMATION.md) |
 
@@ -23,6 +24,7 @@ The Proxmox node and the worker are installed over the network without questions
 | Telemetry sink with alerts | CI, and on real hardware |
 | Proxmox node with TrueNAS, installed unattended | on real hardware |
 | Bare-metal worker, installed unattended | on real hardware |
+| Proxmox Backup Server, installed unattended | CI, with the real installer in a virtual machine; **not yet on hardware** |
 | Off-site backup, UPS, hardware watchdog, upgrade with rollback, restore drill | **not yet on hardware** |
 
 Exactly what was tested, and how: [AUTOMATION section 12](docs/AUTOMATION.md) and
@@ -82,11 +84,22 @@ proxmox/rebuild/worker.sh on NAME                          # power on, wait unti
 The cluster stays healthy while the worker is off. It needs a BMC (IPMI) and network boot. Volumes exist only on the
 server, so pods ask for the worker with a node selector: [WORKER](docs/proxmox/WORKER.md).
 
+## Backup server
+
+```sh
+proxmox/rebuild/pbs.sh install --erase SERIAL              # Proxmox Backup Server over the network
+proxmox/rebuild/pbs.sh setup                               # repositories, updates, time, keys
+proxmox/rebuild/pbs.sh datastore --yes                     # on named, empty disks; prune and garbage collection
+proxmox/rebuild/pbs.sh connect                             # a token, and the storage in Proxmox VE
+```
+
+Settings, notes for an HP DL380 G7, and how to install it again and keep the backups: [PBS](docs/proxmox/PBS.md).
+
 ## Install other machines over the network
 
 `homelab_pxe_enabled: true` makes the k3s server offer installers to machines that boot from the network, next to your
-router's own DHCP; `sudo ./deploy pxe-server` does it on a machine without k3s. The menu has Ubuntu Server, and Proxmox VE and
-TrueNAS if you name their ISOs. A machine left alone boots its own disk. Setup and troubleshooting:
+router's own DHCP; `sudo ./deploy pxe-server` does it on a machine without k3s. The menu has Ubuntu Server, and Proxmox VE,
+Proxmox Backup Server and TrueNAS if you name their ISOs. A machine left alone boots its own disk. Setup and troubleshooting:
 [RUNBOOKS](docs/RUNBOOKS.md#network-boot-install-another-machine).
 
 ## Telemetry ingest

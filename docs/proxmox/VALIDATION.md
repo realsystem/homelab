@@ -25,6 +25,7 @@ recovery. Flannel is built into k3s, so there are no CNI pods to check.
 | Shell, YAML, Ansible | shellcheck, yamllint, ansible-lint (production), syntax check; CI runs shellcheck and `tests/run.sh` |
 | k3s beside TrueNAS: refusals before any change, no disk for two VMs, a failure halfway, a repeated run | `proxmox/tests/k3s.sh` with a stub node |
 | Physical worker: only the named disk, only a machine that is off, one offer at a time, emptied before it is switched off | `proxmox/tests/worker.sh` with stubs; CI `pxe`: an armed machine gets the Ubuntu installer with its answers |
+| Backup server: only the named disk, only a machine that is off, datastores only on empty disks, the token shown nowhere | `proxmox/tests/pbs.sh` with stubs; CI `pbs-install`: the real installer in a virtual machine, a backup and restore, a second installation that keeps the datastores |
 | Firewall for workers | rendered: identical with an empty list; `nft -c` passes with one |
 
 **Tested on hardware (2026-12-24):** controller passthrough to a TrueNAS VM, across a reboot of the host; the backup shelf with test data

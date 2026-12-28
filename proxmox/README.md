@@ -32,6 +32,7 @@ Each step is started by you. Network boot only delivers an installer; it knows n
 | 2. Node, by hand | the installer from the menu or a stick, then `proxmox/host/*.sh` | the node | Proxmox, prepared ([INSTALL](../docs/proxmox/INSTALL.md), [HOST](../docs/proxmox/HOST.md)) |
 | 3. k3s, beside TrueNAS | `proxmox/rebuild/rebuild.sh k3s` | your computer | checks, then `orchestrate.sh` and `validate.sh` ([the k3s step](../docs/proxmox/REBUILD.md#the-k3s-step)) |
 | 3. k3s, by hand | `proxmox/orchestrate.sh` | your computer | VMs; it runs plain `./deploy` inside the server VM |
+| 4. Backup server, optional | `proxmox/rebuild/pbs.sh install --erase SERIAL`, then `setup`, `datastore`, `connect` | your computer | Proxmox Backup Server on a physical machine, as storage of the node ([PBS](../docs/proxmox/PBS.md)) |
 | 4. Worker, optional | `proxmox/rebuild/worker.sh all NAME --erase SERIAL` | your computer | Ubuntu on a physical machine, joined to the server ([WORKER](../docs/proxmox/WORKER.md)) |
 
 - **Nothing starts step 3 by itself**: `rebuild.sh all` stops at TrueNAS. What has run on real hardware: [VALIDATION](../docs/proxmox/VALIDATION.md#what-has-been-tested).
@@ -76,6 +77,7 @@ proxmox/validate.sh
 | `validate.sh [--reboot-test <host> --yes]` | health checks |
 | `tests/run.sh` | offline tests with a stub `qm` |
 | `rebuild/rebuild.sh check\|host\|setup\|truenas\|storage\|all\|shelf\|k3s\|disarm` | from your computer: the whole node over the network; `host` **erases its boot disk** |
+| `rebuild/pbs.sh check\|install\|setup\|datastore\|connect\|disarm` | from your computer: a physical backup server; `install` **erases the disk you name** |
 | `rebuild/worker.sh check\|install\|join\|all\|off\|on\|disarm NAME` | from your computer: a physical worker; `install` **erases the disk you name** |
 | `truenas/vm.sh create\|attach` | the TrueNAS VM and its controllers |
 | `truenas/setup.sh import` | import the existing main pool; never creates one |
@@ -97,11 +99,12 @@ proxmox/
   lib/        common.sh  truenas.sh  inventory.py
   template/   build-template.sh  vendor-data.cfg
   vm/         vm.sh  preflight.sh
-  rebuild/    rebuild.sh  worker.sh  rebuild.env.example
+  rebuild/    rebuild.sh  worker.sh  pbs.sh  rebuild.env.example  pbs.env.example
+  pbs/        server.sh (runs on the backup server)
   host/       00-base.sh  10-host-prep.sh  20-passthrough.sh  30-storage-node.sh
   truenas/    vm.sh  setup.sh  install.sh  shelf.sh  homelab-shelf.service  homelab-shelf.timer
   ansible/    guest-prep.yml  deploy.yml  join-agents.yml  kubeconfig.yml  templates/
-  tests/      run.sh  rebuild.sh  k3s.sh  worker.sh  truenas.sh  shelf.sh  mock/
+  tests/      run.sh  rebuild.sh  k3s.sh  worker.sh  pbs.sh  truenas.sh  shelf.sh  mock/
 platform/nfs-storage/enabled/   bulk-nfs StorageClass (csi-driver-nfs)
 ```
 
