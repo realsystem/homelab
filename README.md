@@ -24,7 +24,7 @@ The Proxmox node and the worker are installed over the network without questions
 | Telemetry sink with alerts | CI, and on real hardware |
 | Proxmox node with TrueNAS, installed unattended | on real hardware |
 | Bare-metal worker, installed unattended | on real hardware |
-| Proxmox Backup Server, installed unattended | CI, with the real installer in a virtual machine; **not yet on hardware** |
+| Proxmox Backup Server, installed unattended | CI, with the real installer in a virtual machine, and in a VM on real Proxmox VE with a real boot server; **not yet on hardware** |
 | Off-site backup, UPS, hardware watchdog, upgrade with rollback, restore drill | **not yet on hardware** |
 
 Exactly what was tested, and how: [AUTOMATION section 12](docs/AUTOMATION.md) and
