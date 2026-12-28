@@ -1,0 +1,40 @@
+---
+name: pbs-install
+
+# Installs the real Proxmox Backup Server in a virtual machine (tests/pxe/pbs-install.sh). It downloads about 1.5 GB
+# and takes a while, so it runs only when something it uses changes, or by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/pbs-install.yml
+      - tests/pxe/pbs-install.sh
+      - ansible/roles/pxe/**
+      - ansible/playbooks/pxe-server.yml
+      - proxmox/pbs/**
+      - proxmox/rebuild/pbs.sh
+      - proxmox/lib/ssh-key.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pbs-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install tooling
+        run: |
+          pip install -r requirements-ci.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dnsmasq-base iptables qemu-system-x86
+      - name: Install, set up, back up, restore, install again
+        run: sudo env "PATH=$PATH" CI=true tests/pxe/pbs-install.sh

@@ -30,7 +30,7 @@ trap cleanup EXIT
 
 echo "== stand-in ISO"
 # initrd/scripts: in every Debian initrd, and iPXE creates only the hook's own directory below it.
-mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/auto,http/ubuntu,http/proxmox,tn,http/truenas}
+mkdir -p "$w"/{iso/casper,pve/boot,initrd/bin,initrd/scripts,tftp,http/auto,http/ubuntu,http/proxmox,http/pbs,tn,http/truenas}
 cp "$kernel" "$w/iso/casper/vmlinuz"
 cp "$(command -v busybox)" "$w/initrd/bin/busybox"
 cat > "$w/initrd/init" <<'EOF'
@@ -48,6 +48,8 @@ cp "$kernel" "$w/pve/boot/linux26"
 gzip -dc "$w/iso/casper/initrd" | zstd -q > "$w/pve/boot/initrd.img"
 head -c 1000001 /dev/urandom > "$w/pve/filler"    # an odd size, as padding between the initrds matters
 genisoimage -quiet -R -J -o "$w/http/proxmox/proxmox.iso" "$w/pve"
+head -c 1100001 /dev/urandom > "$w/pve/filler"    # another ISO, to see that no product gets the other's
+genisoimage -quiet -R -J -o "$w/http/pbs/proxmox.iso" "$w/pve"
 cp "$kernel" "$w/tn/vmlinuz"
 cp "$w/iso/casper/initrd" "$w/tn/initrd.img"
 genisoimage -quiet -R -J -o "$w/http/truenas/truenas.iso" "$w/tn"
@@ -67,9 +69,13 @@ echo "== render the role"
 ANSIBLE_CONFIG=ansible.cfg ansible-playbook tests/pxe/render.yml -e "out=$w" > "$w/render.log"
 sed -i 's/ ---/ console=ttyS0 ---/' "$w/http/boot.ipxe"   # test only: kernel messages in serial.log
 if grep -v '^#' "$w/http/boot.ipxe" | grep -q auto-installer; then echo "the menu has an automated installer"; exit 1; fi
-zstd -dcq "$w/http/proxmox/initrd.img" | gzip -1 > "$w/http/proxmox/initrd.gz"
-cp "$w/http/proxmox/proxmox.iso" "$w/http/proxmox/proxmox-auto.iso"
-xorriso -boot_image any keep -dev "$w/http/proxmox/proxmox-auto.iso" -map "$w/auto-installer-mode.toml" /auto-installer-mode.toml > "$w/xorriso.log" 2>&1
+for p in proxmox:auto-installer-mode.toml pbs:auto-installer-mode-pbs.toml; do
+  d="$w/http/${p%%:*}"
+  zstd -dcq "$d/initrd.img" | gzip -1 > "$d/initrd.gz"
+  cp "$d/proxmox.iso" "$d/proxmox-auto.iso"
+  xorriso -boot_image any keep -dev "$d/proxmox-auto.iso" -map "$w/${p#*:}" /auto-installer-mode.toml > "$w/xorriso.log" 2>&1
+done
+grep -q '/auto/answer-pbs.toml"' "$w/auto-installer-mode-pbs.toml" || { echo "both products ask for the same answers"; exit 1; }
 cp /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi "$w/tftp/"
 # shellcheck disable=SC2016
 iso_url=$(grep -o '\${base}/ubuntu/[^ ]*\.iso' "$w/http/boot.ipxe" | sed 's|${base}|http://192.0.2.10:8069|')
@@ -135,7 +141,7 @@ waitfor() { # file, pattern, seconds
   echo "timed out waiting for '$2' in ${1##*/}"; return 1
 }
 
-boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|autopve|autotn|autoubuntu)
+boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|pbs|pbserial|autopve|autopbs|autotn|autoubuntu)
   echo "== $1, $2 ($accel)"
   local fw=() rom="" mon="$w/mon"
   if [ "$1" = uefi ]; then
@@ -164,6 +170,10 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|aut
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     grep -q "iso=$(md5sum < "$w/http/proxmox/proxmox-auto.iso" | cut -c1-32) .*proxmox-start-auto-installer" "$w/serial.log" \
       || { echo "the unattended installer did not start with its ISO"; cat "$w/serial.log"; return 1; }
+  elif [ "$2" = autopbs ]; then # with the console and options of this one machine
+    waitfor "$w/serial.log" PXE-TEST-BOOTED 240
+    grep -q "iso=$(md5sum < "$w/http/pbs/proxmox-auto.iso" | cut -c1-32) .*proxmox-start-auto-installer .*console=ttyS1,57600 intel_iommu=off" "$w/serial.log" \
+      || { echo "the unattended Backup Server installer did not start with its ISO and options"; cat "$w/serial.log"; return 1; }
   elif [ "$2" = autoubuntu ]; then
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
     # In front of ---, or the installed system would start with these options too.
@@ -185,13 +195,14 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|aut
     grep -q 'BOOTIF=01-52-54-00-12-34-56' "$w/serial.log" || { echo "the installer does not know its network card"; return 1; }
     if [ "$2" = tnserial ]; then grep -q 'console=ttyS0,115200' "$w/serial.log"; fi
   elif [ "$2" != local ]; then
-    local key=p; [ "$2" = pveserial ] && key=c
+    local key=p product=proxmox
+    case "$2" in pveserial) key=c ;; pbs) key=b product=pbs ;; pbserial) key=n product=pbs ;; esac
     sleep 3; echo "sendkey $key" >&9
-    waitfor "$w/access.log" 'GET /proxmox/proxmox.iso' 60
+    waitfor "$w/access.log" "GET /$product/proxmox.iso" 60
     waitfor "$w/serial.log" PXE-TEST-BOOTED 240
-    grep -q "iso=$(md5sum < "$w/http/proxmox/proxmox.iso" | cut -c1-32) .*proxmox-tui-mode" "$w/serial.log" \
+    grep -q "iso=$(md5sum < "$w/http/$product/proxmox.iso" | cut -c1-32) .*proxmox-tui-mode" "$w/serial.log" \
       || { echo "the installer did not get an intact ISO"; cat "$w/serial.log"; return 1; }
-    if [ "$2" = pveserial ]; then grep -q 'console=ttyS0,115200' "$w/serial.log"; fi
+    if [ "$2" = pveserial ] || [ "$2" = pbserial ]; then grep -q 'console=ttyS0,115200' "$w/serial.log"; fi
   else
     # UEFI firmware may try its other network entries (IPv6, HTTP) before the disk, which takes minutes.
     waitfor "$w/serial.log" LOCAL-DISK-BOOTED 420
@@ -204,21 +215,26 @@ boot() { # firmware, choice (local|ubuntu|proxmox|pveserial|truenas|tnserial|aut
 }
 
 armed() { # firmware, kind: arm the test machine, boot it, and see that the offer is gone
-  printf '#!ipxe\nchain http://192.0.2.10:8069/%s.ipxe\n' "$2" > "$w/http/auto/52-54-00-12-34-56.ipxe"
+  { echo '#!ipxe'
+    [ "$2" != auto-pbs ] || printf 'set hlconsole ttyS1,57600\nset hloptions intel_iommu=off\n'
+    echo "chain http://192.0.2.10:8069/$2.ipxe"; } > "$w/http/auto/52-54-00-12-34-56.ipxe"
   oneshot > "$w/oneshot.log" & local watcher=$!; pids+=("$watcher")
-  boot "$1" "$(case "$2" in auto-proxmox) echo autopve ;; auto-truenas) echo autotn ;; *) echo autoubuntu ;; esac)"
+  boot "$1" "$(case "$2" in auto-proxmox) echo autopve ;; auto-pbs) echo autopbs ;; auto-truenas) echo autotn ;; *) echo autoubuntu ;; esac)"
   wait "$watcher"
   [ -z "$(ls "$w/http/auto")" ] || { echo "still armed after one boot"; return 1; }
 }
 
 for fw in ${1:-bios uefi}; do
   armed "$fw" auto-proxmox
+  armed "$fw" auto-pbs
   armed "$fw" auto-truenas
   armed "$fw" auto-ubuntu
   boot "$fw" local
   boot "$fw" ubuntu
   boot "$fw" proxmox
   boot "$fw" pveserial
+  boot "$fw" pbs
+  boot "$fw" pbserial
   boot "$fw" truenas
   boot "$fw" tnserial
 done

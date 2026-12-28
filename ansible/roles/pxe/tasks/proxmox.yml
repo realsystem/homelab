@@ -1,19 +1,20 @@
 ---
-# The Proxmox VE installer, interactive only (ADR 0029). Its initrd looks for /proxmox.iso, which
-# iPXE adds as a second initrd: the whole ISO is in the client's memory during the install.
-- name: Create the Proxmox directory
+# A Proxmox installer: Proxmox VE (ADR 0029) or Proxmox Backup Server (ADR 0037), as pxe_product says. Both
+# are the same installer. Its initrd looks for /proxmox.iso, which iPXE adds as a second initrd: the whole
+# ISO is in the client's memory during the install.
+- name: Create the directory of this product
   ansible.builtin.file:
-    path: "{{ pxe_proxmox_dir }}"
+    path: "{{ pxe_product.dir }}"
     state: directory
     owner: root
     group: root
     mode: "0755"
 
-- name: Download the Proxmox VE ISO (about 2 GB) and verify it
+- name: Download the Proxmox ISO (about 2 GB) and verify it
   ansible.builtin.get_url:
-    url: "{{ homelab_pxe_proxmox_iso_url }}"
-    dest: "{{ pxe_proxmox_dir }}/proxmox.iso"
-    checksum: "sha256:{{ homelab_pxe_proxmox_iso_sha256 }}"
+    url: "{{ pxe_product.url }}"
+    dest: "{{ pxe_product.dir }}/proxmox.iso"
+    checksum: "sha256:{{ pxe_product.sha256 }}"
     owner: root
     group: root
     mode: "0644"
@@ -22,7 +23,7 @@
 
 - name: Look for the extracted Proxmox files
   ansible.builtin.stat:
-    path: "{{ pxe_proxmox_dir }}/{{ item }}"
+    path: "{{ pxe_product.dir }}/{{ item }}"
   loop: [linux26, initrd.gz]
   register: pxe_proxmox_files
 
@@ -33,8 +34,8 @@
   block:
     - name: Take the installer kernel and initrd out of the ISO
       community.general.iso_extract:
-        image: "{{ pxe_proxmox_dir }}/proxmox.iso"
-        dest: "{{ pxe_proxmox_dir }}"
+        image: "{{ pxe_product.dir }}/proxmox.iso"
+        dest: "{{ pxe_product.dir }}"
         files: [boot/linux26, boot/initrd.img]
 
     # As Proxmox's own tool does for network boot: zstd does not work with a second initrd behind it.
@@ -43,15 +44,19 @@
         cmd: >-
           set -o pipefail;
           zstd -dcq --force initrd.img | gzip -1 > initrd.gz.new && mv initrd.gz.new initrd.gz
-        chdir: "{{ pxe_proxmox_dir }}"
+        chdir: "{{ pxe_product.dir }}"
         executable: /bin/bash
       changed_when: true
 
 - name: Make the Proxmox kernel and initrd readable by nginx
   ansible.builtin.file:
-    path: "{{ pxe_proxmox_dir }}/{{ item }}"
+    path: "{{ pxe_product.dir }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
   loop: [linux26, initrd.gz]
   when: not ansible_check_mode
+
+- name: Prepare unattended installs of this product
+  ansible.builtin.include_tasks: proxmox-auto.yml
+  when: homelab_pxe_auto_operator | length > 0
