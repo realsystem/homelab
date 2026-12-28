@@ -1,0 +1,47 @@
+---
+# The unattended variant of a Proxmox installer (ADR 0033, 0037). It installs only what an answer file says, and
+# there is one only while a machine is armed (auto.yml).
+- name: Install the tool that adds a file to an ISO
+  ansible.builtin.apt:
+    name: xorriso
+    state: present
+
+- name: Write where the Proxmox installer asks for its answers
+  ansible.builtin.template:
+    src: auto-installer-mode.toml.j2
+    dest: "{{ pxe_conf_dir }}/{{ pxe_product.mode_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: pxe_auto_mode
+
+- name: Look for the unattended Proxmox ISO
+  ansible.builtin.stat:
+    path: "{{ pxe_product.dir }}/proxmox-auto.iso"
+    get_checksum: false
+  register: pxe_auto_iso
+
+# What "proxmox-auto-install-assistant prepare-iso --fetch-from http" does. A second copy, so that the
+# interactive entry keeps using the ISO as published.
+- name: Build the unattended Proxmox ISO
+  ansible.builtin.shell:
+    cmd: >-
+      set -e;
+      cp proxmox.iso proxmox-auto.iso.new;
+      xorriso -boot_image any keep -dev proxmox-auto.iso.new
+      -map {{ pxe_conf_dir }}/{{ pxe_product.mode_file }} /auto-installer-mode.toml;
+      chmod 0644 proxmox-auto.iso.new;
+      mv proxmox-auto.iso.new proxmox-auto.iso
+    chdir: "{{ pxe_product.dir }}"
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - pxe_proxmox_iso is changed or pxe_auto_mode is changed or not pxe_auto_iso.stat.exists
+
+- name: Write the unattended boot script
+  ansible.builtin.template:
+    src: auto-proxmox.ipxe.j2
+    dest: "{{ pxe_http_dir }}/auto-{{ pxe_product.name }}.ipxe"
+    owner: root
+    group: root
+    mode: "0644"

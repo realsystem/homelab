@@ -215,6 +215,8 @@ homelab_pxe_iso_sha256: ""              # empty = check against SHA256SUMS next 
 homelab_pxe_ubuntu_enabled: true
 homelab_pxe_proxmox_iso_url: ""         # set it to offer the Proxmox VE installer (ADR 0029)
 homelab_pxe_proxmox_iso_sha256: ""      # required with the URL
+homelab_pxe_pbs_iso_url: ""             # set it to offer the Proxmox Backup Server installer (ADR 0037)
+homelab_pxe_pbs_iso_sha256: ""          # required with the URL
 homelab_pxe_truenas_iso_url: ""         # set it to offer the TrueNAS installer (ADR 0030)
 homelab_pxe_truenas_iso_sha256: ""      # required with the URL
 homelab_pxe_serial_console: ttyS0,115200   # for the serial installer entries

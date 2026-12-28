@@ -40,3 +40,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0034](0034-k3s-beside-truenas.md) | k3s beside TrueNAS on one node, bulk pool on a virtual disk | proposed |
 | [0035](0035-bare-metal-worker.md) | A physical machine as k3s worker, installed over the network and switched on demand | proposed |
 | [0036](0036-on-demand.md) | VMs and workers run on demand; a worker without a cluster shuts down | proposed |
+| [0037](0037-backup-server.md) | Proxmox Backup Server on its own machine, installed over the network | proposed |

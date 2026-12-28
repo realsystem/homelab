@@ -276,9 +276,12 @@ With a BMC nobody has to stand at the server: `ipmitool ... chassis bootdev pxe 
 attach only its own disk. 8 GB of RAM was enough for 25.10.10. After changing the release, try it in a VM before you rely on it (ADR 0030). In a Proxmox VM use UEFI without
 Secure Boot keys (`pre-enrolled-keys=0`), and `net0` after the disk in the boot order: an empty disk then falls through to the network.
 
+**Install Proxmox Backup Server.** Set `homelab_pxe_pbs_iso_url` and `homelab_pxe_pbs_iso_sha256` ([CONFIG](CONFIG.md)), deploy, then press
+`b` (screen) or `n` (serial console) in the menu. Without questions, with datastore and schedules: [PBS](proxmox/PBS.md).
+
 **Without questions.** Set `homelab_pxe_auto_operator` to your user on the boot server and deploy. The menu does
 not change. A machine is installed unattended only after `proxmox/rebuild/rebuild.sh` armed it for one boot:
-[REBUILD](proxmox/REBUILD.md), or `worker.sh` for a k3s worker: [WORKER](proxmox/WORKER.md). To see what is armed: `ls /srv/homelab-pxe/http/auto` (normally empty) and
+[REBUILD](proxmox/REBUILD.md), `worker.sh` for a k3s worker: [WORKER](proxmox/WORKER.md), or `pbs.sh` for a backup server: [PBS](proxmox/PBS.md). To see what is armed: `ls /srv/homelab-pxe/http/auto` (normally empty) and
 `journalctl -u homelab-pxe-oneshot`.
 
 ## Trust the internal CA on your devices

@@ -16,6 +16,13 @@
   loop: [linux26, initrd.gz, proxmox.iso]
   when: homelab_pxe_enabled | bool and homelab_pxe_proxmox_iso_url | length > 0
 
+- name: Check the Proxmox Backup Server installer files are served
+  ansible.builtin.uri:
+    url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/pbs/{{ item }}"
+    method: HEAD
+  loop: [linux26, initrd.gz, proxmox.iso]
+  when: homelab_pxe_enabled | bool and homelab_pxe_pbs_iso_url | length > 0
+
 - name: Check the TrueNAS installer files are served
   ansible.builtin.uri:
     url: "http://{{ homelab_pxe_address }}:{{ homelab_pxe_http_port }}/truenas/{{ item }}"

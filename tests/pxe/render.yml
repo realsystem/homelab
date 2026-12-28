@@ -23,11 +23,18 @@
         - { role: pxe, src: dnsmasq.conf.j2, dest: dnsmasq.conf }
         - { role: pxe, src: nginx.conf.j2, dest: site.conf }
         - { role: pxe, src: boot.ipxe.j2, dest: http/boot.ipxe }
-        - { role: pxe, src: auto-proxmox.ipxe.j2, dest: http/auto-proxmox.ipxe }
         - { role: pxe, src: auto-truenas.ipxe.j2, dest: http/auto-truenas.ipxe }
         - { role: pxe, src: auto-ubuntu.ipxe.j2, dest: http/auto-ubuntu.ipxe }
-        - { role: pxe, src: auto-installer-mode.toml.j2, dest: auto-installer-mode.toml }
         - { role: network, src: nftables.conf.j2, dest: nftables.conf }
+
+    - name: Render what differs between the Proxmox products
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../../ansible/roles/pxe/templates/{{ item.1 }}"
+        dest: "{{ out }}/{{ 'http/auto-' ~ pxe_product.name ~ '.ipxe' if item.1 is search('ipxe') else pxe_product.mode_file }}"
+        mode: "0644"
+      vars:
+        pxe_product: "{{ item.0 }}"
+      loop: "{{ pxe_products | product(['auto-proxmox.ipxe.j2', 'auto-installer-mode.toml.j2']) }}"
 
     - name: Take the kernel and initrd out of the test ISO, as the role does
       community.general.iso_extract:
@@ -35,11 +42,12 @@
         dest: "{{ out }}/http/ubuntu"
         files: [casper/vmlinuz, casper/initrd]
 
-    - name: Take the kernel and initrd out of the Proxmox test ISO, as the role does
+    - name: Take the kernel and initrd out of the Proxmox test ISOs, as the role does
       community.general.iso_extract:
-        image: "{{ out }}/http/proxmox/proxmox.iso"
-        dest: "{{ out }}/http/proxmox"
+        image: "{{ out }}/http/{{ item }}/proxmox.iso"
+        dest: "{{ out }}/http/{{ item }}"
         files: [boot/linux26, boot/initrd.img]
+      loop: [proxmox, pbs]
 
     - name: Take the kernel and initrd out of the TrueNAS test ISO, as the role does
       community.general.iso_extract:

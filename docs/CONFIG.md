@@ -141,6 +141,8 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_pxe_ubuntu_enabled` | `true` | Offer the Ubuntu installer. `false` saves its download |
 | `homelab_pxe_proxmox_iso_url` | empty | Set = offer the Proxmox VE installer, for example `https://enterprise.proxmox.com/iso/proxmox-ve_9.3-1.iso` (about 2 GB) |
 | `homelab_pxe_proxmox_iso_sha256` | empty | Required with the URL; checked on every deploy |
+| `homelab_pxe_pbs_iso_url` | empty | Set = offer the Proxmox Backup Server installer, for example `https://enterprise.proxmox.com/iso/proxmox-backup-server_4.2-1.iso` (about 1.5 GB) |
+| `homelab_pxe_pbs_iso_sha256` | empty | Required with the URL; checked on every deploy |
 | `homelab_pxe_truenas_iso_url` | empty | Set = offer the TrueNAS installer, for example `https://download.sys.truenas.net/TrueNAS-SCALE-Goldeye/25.10.10/TrueNAS-SCALE-25.10.10.iso` (about 2 GB) |
 | `homelab_pxe_truenas_iso_sha256` | empty | Required with the URL, from the `.iso.sha256` file next to the ISO; checked on every deploy |
 | `homelab_pxe_serial_console` | `ttyS0,115200` | Port and speed for the serial installer entries. A BMC's serial-over-LAN is often `ttyS1` |

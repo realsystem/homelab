@@ -5,6 +5,21 @@ pxe_tftp_dir: "{{ pxe_root }}/tftp"
 pxe_http_dir: "{{ pxe_root }}/http"
 pxe_menu_timeout_ms: 15000              # then the client boots its own disk
 pxe_proxmox_dir: "{{ pxe_http_dir }}/proxmox"
+pxe_pbs_dir: "{{ pxe_http_dir }}/pbs"
+# The answer files have different names, so that one product never takes the answers of the other.
+pxe_products:
+  - name: proxmox
+    dir: "{{ pxe_proxmox_dir }}"
+    url: "{{ homelab_pxe_proxmox_iso_url }}"
+    sha256: "{{ homelab_pxe_proxmox_iso_sha256 }}"
+    mode_file: auto-installer-mode.toml
+    answer: answer.toml
+  - name: pbs
+    dir: "{{ pxe_pbs_dir }}"
+    url: "{{ homelab_pxe_pbs_iso_url }}"
+    sha256: "{{ homelab_pxe_pbs_iso_sha256 }}"
+    mode_file: auto-installer-mode-pbs.toml
+    answer: answer-pbs.toml
 pxe_truenas_dir: "{{ pxe_http_dir }}/truenas"
 pxe_auto_dir: "{{ pxe_http_dir }}/auto"  # one file per machine armed for an unattended install
 pxe_auto_log: /var/log/nginx/homelab-pxe-auto.log

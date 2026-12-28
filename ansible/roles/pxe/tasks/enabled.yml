@@ -34,9 +34,13 @@
   ansible.builtin.include_tasks: ubuntu.yml
   when: homelab_pxe_ubuntu_enabled | bool
 
-- name: Prepare the Proxmox VE installer
+- name: Prepare the Proxmox installers
   ansible.builtin.include_tasks: proxmox.yml
-  when: homelab_pxe_proxmox_iso_url | length > 0
+  loop: "{{ pxe_products }}"
+  loop_control:
+    loop_var: pxe_product
+    label: "{{ pxe_product.name }}"
+  when: pxe_product.url | length > 0
 
 - name: Prepare the TrueNAS installer
   ansible.builtin.include_tasks: truenas.yml

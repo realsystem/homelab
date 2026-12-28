@@ -6,12 +6,13 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 
 ## Commands
 - Lint (CI `lint`): `yamllint .`, `ansible-lint`, `for p in ansible/playbooks/*.yml; do ansible-playbook --syntax-check "$p"; done`,
-  `shellcheck -x` on the files the CI `lint` job lists, `proxmox/tests/run.sh`, `proxmox/tests/shelf.sh`, `proxmox/tests/truenas.sh`, `proxmox/tests/rebuild.sh`, `proxmox/tests/k3s.sh`, `proxmox/tests/worker.sh`. CI has shellcheck
+  `shellcheck -x` on the files the CI `lint` job lists, `proxmox/tests/run.sh`, `proxmox/tests/shelf.sh`, `proxmox/tests/truenas.sh`, `proxmox/tests/rebuild.sh`, `proxmox/tests/k3s.sh`, `proxmox/tests/worker.sh`, `proxmox/tests/pbs.sh`. CI has shellcheck
   0.9; newer versions flag other things. ansible.cfg at the root points at the vendored collections.
 - Lab (needs Docker; CI `e2e`): `lab/lab.sh up`, `lab/lab.sh verify`, `status`, `logs [k3s|flux|<app>]`, `down`, `reset`.
   Cannot run in a cloud session without Docker; CI runs it.
 - Conformance (CI `conformance`): see `tests/conformance/README.md` (Hurl against any endpoint).
 - Network boot (CI `pxe`): `sudo tests/pxe/run.sh` boots QEMU machines from the pxe role; no Docker needed.
+- Backup server (CI `pbs-install`, only when its files change): `tests/pxe/pbs-install.sh` installs the real ISO in a VM. It changes the machine it runs on; leave it to CI.
 - Host (on the server only): `sudo ./deploy check|site|status|upgrade|drift|restore-drill`.
 
 ## Architecture
@@ -22,7 +23,7 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 - `platform/<layer>/<variant>/`: layer contents; `platform/components/`: kustomize components apps include.
 - `tests/e2e/`: lab fixtures (OCI source, no ZFS); `tests/conformance/`: ingest contract tests.
 - `proxmox/`: scripts and playbooks that build VMs on Proxmox VE and run `./deploy` inside (ADR 0025,
-  proposed; on real Proxmox: `host/00`, `10`, `20`, `truenas/`, `rebuild/`, and one server VM; no workers, NFS or migration). Docs in `docs/proxmox/`. Physical workers: `rebuild/worker.sh` (ADR 0035).
+  proposed; on real Proxmox: `host/00`, `10`, `20`, `truenas/`, `rebuild/`, and one server VM; no workers, NFS or migration). Docs in `docs/proxmox/`. Physical workers: `rebuild/worker.sh` (ADR 0035). Backup server: `rebuild/pbs.sh`, `pbs/server.sh` (ADR 0037; not yet on hardware).
 - `docs/`: DESIGN, AUTOMATION, CONFIG, RUNBOOKS, HARDWARE, REQUIREMENTS, contracts/, adr/, proxmox/.
 
 ## Conventions
