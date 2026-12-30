@@ -41,3 +41,4 @@ Changed only by superseding (ADR 0021). Each has a "Revisit when" trigger; CI ch
 | [0035](0035-bare-metal-worker.md) | A physical machine as k3s worker, installed over the network and switched on demand | proposed |
 | [0036](0036-on-demand.md) | VMs and workers run on demand; a worker without a cluster shuts down | proposed |
 | [0037](0037-backup-server.md) | Proxmox Backup Server on its own machine, installed over the network | proposed |
+| [0038](0038-blindvault-outside-the-core.md) | blindvault delivers secrets to hosts outside the k3s core | proposed |
