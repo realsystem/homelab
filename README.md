@@ -151,3 +151,7 @@ commit and checks the result.
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;
 secrets only as SOPS-encrypted files; pinned versions.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
