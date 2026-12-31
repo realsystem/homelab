@@ -376,25 +376,37 @@
             - kind: ConfigMap
               name: homelab-vars
 
-# Flux looks for a new commit only every sync interval, and applies the layers every 10 minutes.
-# Ask for both now, so a deploy after a change does not wait for the timers.
+# Flux looks for a new commit only every sync interval, and applies the layers every 10 minutes. Ask for all of it now.
+# The layers must be asked one by one: when only homelab-vars changed, the commit is the same and they see no reason to run.
+- name: List the layers Flux has already
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    namespace: "{{ gitops_namespace }}"
+  register: gitops_layers
+
+- name: Mark this request
+  ansible.builtin.set_fact:
+    gitops_request: "{{ now(utc=true).strftime('%s') }}"
+
 - name: Ask Flux to fetch and apply now
   kubernetes.core.k8s:
     kubeconfig: "{{ homelab_kubeconfig }}"
     state: patched
     definition:
-      apiVersion: "{{ item.api }}"
+      apiVersion: "{{ item.apiVersion }}"
       kind: "{{ item.kind }}"
       metadata:
-        name: homelab
+        name: "{{ item.metadata.name }}"
         namespace: "{{ gitops_namespace }}"
         annotations:
-          reconcile.fluxcd.io/requestedAt: "{{ now(utc=true).strftime('%s') }}"
-  loop:
-    - {api: source.toolkit.fluxcd.io/v1, kind: GitRepository}
-    - {api: kustomize.toolkit.fluxcd.io/v1, kind: Kustomization}
+          reconcile.fluxcd.io/requestedAt: "{{ gitops_request }}"
+  loop: >-
+    {{ [{'apiVersion': 'source.toolkit.fluxcd.io/v1', 'kind': 'GitRepository', 'metadata': {'name': 'homelab'}}]
+       + gitops_layers.resources }}
   loop_control:
-    label: "{{ item.kind }}"
+    label: "{{ item.kind }} {{ item.metadata.name }}"
   changed_when: false
 
 - name: Wait until Flux has applied everything and it is healthy
@@ -409,6 +421,27 @@
       type: Ready
       status: "True"
     wait_timeout: "{{ gitops_converge_timeout }}"
+
+# A layer that the change removed is gone, not late.
+- name: Wait until every layer has applied the settings of this deploy
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ homelab_kubeconfig }}"
+    api_version: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    namespace: "{{ gitops_namespace }}"
+  register: gitops_applied
+  vars:
+    gitops_asked: >-
+      {{ gitops_applied.resources | default([])
+         | selectattr('metadata.name', 'in', gitops_layers.resources | map(attribute='metadata.name') | list) | list }}
+  until: >-
+    gitops_applied.resources is defined
+    and gitops_asked | rejectattr('status.lastHandledReconcileAt', 'defined') | list | length == 0
+    and gitops_asked | rejectattr('status.lastHandledReconcileAt', 'equalto', gitops_request) | list | length == 0
+    and gitops_asked | map(attribute='status.conditions') | map('selectattr', 'type', 'equalto', 'Ready') | map('first')
+        | rejectattr('status', 'equalto', 'True') | list | length == 0
+  retries: "{{ (gitops_converge_timeout | int / 5) | int }}"
+  delay: 5
 
 # ------------------------------------------------------------ no NodePorts on private Services
 # The manifests ask for none, but Kubernetes keeps ports it handed out before that setting.
