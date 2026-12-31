@@ -35,6 +35,21 @@
     name: realsystem.homelab.common
     tasks_from: validate
 
+- name: Check that the LAN gateway address is in the pool
+  ansible.builtin.assert:
+    that: homelab_deploy_lan[1] <= homelab_deploy_lan[0] <= homelab_deploy_lan[2]
+    fail_msg: >-
+      homelab_deploy_instance: homelab_lan_gateway_ip ({{ homelab_deploy_settings.homelab_lan_gateway_ip | default('') }}) must be an
+      address from homelab_lan_pool ({{ homelab_deploy_settings.homelab_lan_pool }}). Nothing was changed.
+  vars:
+    # [gateway, first, last] with three digits per part, so that they compare as text
+    homelab_deploy_lan: >-
+      {{ ([homelab_deploy_settings.homelab_lan_gateway_ip | default('')] + homelab_deploy_settings.homelab_lan_pool.split('-') | map('trim'))
+         | map('regex_replace', '([0-9]+)', '00\1') | map('regex_replace', '0*([0-9]{3})(?![0-9])', '\1') }}
+  when:
+    - homelab_deploy_settings.homelab_lan_enabled | default(false) | bool
+    - "'-' in homelab_deploy_settings.homelab_lan_pool | default('')"
+
 - name: Refuse a first installation that was not asked for
   ansible.builtin.assert:
     that: homelab_deploy_installed or homelab_deploy_allow_first_install | bool

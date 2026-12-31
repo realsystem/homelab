@@ -60,6 +60,9 @@ play "$(vars "$one" '"homelab_deploy_allow_first_install":true')"; refused "the 
 play "$(vars main "$first")";                    refused "a branch is not a version" "must be a full commit SHA"
 play "$(SETTINGS=',"homelab_allow_wipe":true' vars "$one" "$first")"; refused "wiping disks cannot be allowed" "homelab_allow_wipe is never accepted"
 play "$(vars "$one" "$first,\"homelab_deploy_firewall_allow\":[{\"address\":\"host\",\"port\":1}]")"; refused "a name is not an address" "must be IPv4 addresses"
+lan=',"homelab_lan_enabled":true,"homelab_lan_pool":"192.0.2.9-192.0.2.100","homelab_lan_gateway_ip":"192.0.2.'
+play "$(SETTINGS="${lan}101\"" vars "$one" "$first")"; refused "a gateway address outside the pool" "must be an address from homelab_lan_pool"
+play "$(SETTINGS="${lan}10\"" vars "$one" "$first")" -e entry=validate; good "a gateway address in the pool"; echo "ok   a gateway address in the pool"
 in_c 'test ! -e /opt/realsystem && test ! -e /etc/homelab && test ! -e /var/lib/realsystem' || fail "a refusal left something behind"
 play "$(vars "$one" "$first")" --check --diff;   good "check mode"; ran "check mode runs nothing" ""
 in_c 'test ! -e /opt/realsystem && test ! -e /etc/homelab' || fail "check mode changed something"

@@ -163,6 +163,20 @@
       homelab_lan_gateway_ip (one address from it) in /etc/homelab/instance.yml.
   when: homelab_lan_enabled | bool
 
+# MetalLB never assigns an address outside its pool: the deploy would wait for the gateway until it times out.
+- name: Assert the LAN gateway address is in the pool
+  ansible.builtin.assert:
+    that: preflight_lan[1] <= preflight_lan[0] <= preflight_lan[2]
+    fail_msg: homelab_lan_gateway_ip ({{ homelab_lan_gateway_ip }}) must be an address from homelab_lan_pool ({{ homelab_lan_pool }}).
+  vars:
+    # [gateway, first, last] with three digits per part, so that they compare as text
+    preflight_lan: >-
+      {{ ([homelab_lan_gateway_ip] + homelab_lan_pool.split('-') | map('trim'))
+         | map('regex_replace', '([0-9]+)', '00\1') | map('regex_replace', '0*([0-9]{3})(?![0-9])', '\1') }}
+  when:
+    - homelab_lan_enabled | bool
+    - "'-' in homelab_lan_pool"  # a range; a CIDR is not checked
+
 - name: Assert the LAN domain is a plain DNS name
   ansible.builtin.assert:
     that:
