@@ -72,6 +72,7 @@
   kubernetes.core.k8s_info:
     kubeconfig: "{{ homelab_kubeconfig }}"
     kind: Node
+    label_selectors: ["homelab.io/on-demand!=true"]  # those may be switched off (ADR 0036)
     wait: true
     wait_condition:
       type: Ready

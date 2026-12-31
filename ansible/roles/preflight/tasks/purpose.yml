@@ -1,0 +1,21 @@
+---
+# A machine that only serves network boot must never become the k3s server (ADR 0029, 0039): the deploy would
+# replace its firewall and look for disks. pxe-server.yml leaves the marker; an older setup has only the unit.
+- name: Look for signs of a network boot server
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ homelab_pxe_only_marker }}"
+    - /etc/systemd/system/homelab-pxe.service
+    - /usr/local/bin/k3s
+  register: preflight_purpose
+
+- name: Refuse a machine that is only a network boot server
+  ansible.builtin.assert:
+    that:
+      - not preflight_purpose.results[0].stat.exists
+      - not preflight_purpose.results[1].stat.exists or preflight_purpose.results[2].stat.exists
+    fail_msg: >-
+      This machine is a network boot server and nothing else: here only "sudo ./deploy pxe-server" is allowed.
+      Nothing was changed. If it is really to become the k3s server, remove {{ homelab_pxe_only_marker }} and
+      /etc/systemd/system/homelab-pxe.service first.

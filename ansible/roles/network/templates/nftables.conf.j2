@@ -57,6 +57,9 @@ table inet homelab {
 		ip saddr @cluster_v4 udp dport { 7946, 8472 } accept
 
 {% endif %}
+{% for rule in homelab_firewall_allow %}
+		ip saddr {{ rule.address }} {{ rule.proto | default('tcp') }} dport {{ rule.port }} accept{{ (' comment "' ~ rule.service ~ '"') if rule.service | default('') else '' }}
+{% endfor %}
 		# DHCP client replies.
 		udp dport 68 accept
 		udp dport 546 accept

@@ -13,6 +13,13 @@
   changed_when: false
   when: homelab_repo_ref | length == 0
 
+# commit mode (ADR 0039): Flux gets the very commit this deploy runs from, so host and cluster cannot differ.
+- name: Find this checkout's commit
+  ansible.builtin.command: git -c safe.directory='*' -C "{{ playbook_dir }}" rev-parse HEAD
+  register: gitops_commit  # noqa: command-instead-of-module
+  changed_when: false
+  when: homelab_repo_mode == 'commit'
+
 - name: Resolve repository settings
   ansible.builtin.set_fact:
     gitops_repo_url: "{{ homelab_repo_url if homelab_repo_url | length > 0 else gitops_origin.stdout | trim }}"
@@ -22,10 +29,11 @@
   ansible.builtin.assert:
     that:
       - gitops_repo_url is match('^https://')
-      - gitops_repo_ref != 'HEAD'
+      - gitops_repo_ref != 'HEAD' or homelab_repo_mode == 'commit'
     fail_msg: >-
       Flux needs an https URL for a public repository and a named branch
-      (got {{ gitops_repo_url }} at {{ gitops_repo_ref }}). Set homelab_repo_url and homelab_repo_ref,
+      (got {{ gitops_repo_url }} at {{ gitops_repo_ref }}). Set homelab_repo_url and homelab_repo_ref
+      (or homelab_repo_mode: commit to follow exactly the commit checked out here),
       or add a deploy key for a private repository.
 
 # ------------------------------------------------------------ age key (SOPS)
@@ -335,7 +343,9 @@
     gitops_source_spec: >-
       {{ {'interval': gitops_sync_interval, 'url': gitops_repo_url}
          | combine({'ref': {'semver': '*'}, 'verify': {'mode': 'Tag', 'secretRef': {'name': 'git-signing-keys'}}}
-                   if homelab_repo_mode == 'signed-tag' else {'ref': {'branch': gitops_repo_ref}}) }}
+                   if homelab_repo_mode == 'signed-tag'
+                   else {'ref': {'commit': gitops_commit.stdout | trim}} if homelab_repo_mode == 'commit'
+                   else {'ref': {'branch': gitops_repo_ref}}) }}
 
 - name: Tell Flux what to apply
   kubernetes.core.k8s:
@@ -465,6 +475,7 @@
       kubernetes.core.k8s_info:
         kubeconfig: "{{ homelab_kubeconfig }}"
         kind: Node
+        label_selectors: ["homelab.io/on-demand!=true"]  # those may be switched off (ADR 0036)
         wait: true
         wait_condition:
           type: Ready

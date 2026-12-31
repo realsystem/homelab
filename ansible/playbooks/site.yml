@@ -4,6 +4,16 @@
 - name: Homelab host and cluster bootstrap
   hosts: homelab
   gather_facts: true
+  pre_tasks:
+    # Also with --tags or --skip-tags: this check cannot be left out by accident.
+    - name: Check what this machine is for
+      ansible.builtin.include_role:
+        name: preflight
+        tasks_from: purpose
+        apply:
+          tags: [always]
+      tags: [always]
+
   roles:
     - role: preflight
       tags: [preflight]

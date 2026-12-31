@@ -64,6 +64,8 @@ homelab_ssh_allow_v4:
 # Addresses of other k3s nodes (workers) allowed to reach the API, kubelet, VXLAN and MetalLB.
 # Empty on a single node: the rendered firewall is then the same as without this setting.
 homelab_cluster_allow_v4: []
+# More ports to open for named sources: [{address: 192.0.2.0/24, port: 9100, proto: tcp, service: metrics}].
+homelab_firewall_allow: []
 homelab_ssh_allow_v6:
   - fc00::/7
   - fe80::/10
@@ -179,6 +181,7 @@ homelab_telemetry_grafana_url: "{{ ('https://grafana.' ~ homelab_lan_domain) if 
 # branch:     Flux follows the branch this deploy ran from.
 # signed-tag: Flux follows the highest vX.Y.Z tag and applies it only if it carries a
 #             valid OpenPGP signature from a key in homelab_git_signing_key_source.
+# commit:     Flux follows exactly the commit checked out here (ADR 0039); needs no branch.
 homelab_repo_mode: branch
 homelab_git_signing_key_source: "{{ lookup('ansible.builtin.env', 'HOMELAB_GIT_SIGNING_KEY_FILE') }}"
 homelab_drift_calendar: "*-*-* 05:30"   # nightly read-only host drift check
@@ -221,6 +224,9 @@ homelab_pxe_truenas_iso_url: ""         # set it to offer the TrueNAS installer 
 homelab_pxe_truenas_iso_sha256: ""      # required with the URL
 homelab_pxe_serial_console: ttyS0,115200   # for the serial installer entries
 homelab_pxe_auto_operator: ""           # set to a user of this host = that user may arm unattended installs (ADR 0033)
+
+# Derived, do not set: written by ./deploy pxe-server; every other deploy then refuses this machine (ADR 0039).
+homelab_pxe_only_marker: "{{ homelab_state_dir }}/pxe-server-only"
 
 # --- Cluster ----------------------------------------------------------------
 k3s_version: v1.36.7+k3s1               # name required by the k3s-io collection
