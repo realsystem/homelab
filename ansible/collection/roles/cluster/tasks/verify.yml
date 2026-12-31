@@ -1,0 +1,168 @@
+---
+# Read-only, usable alone with tasks_from: verify. Looks at the effects, not at what the installer said (exit code 0 is no proof).
+- name: Read which commit is checked out
+  ansible.builtin.command:  # noqa: command-instead-of-module (read-only query)
+    argv: [git, -c, "safe.directory=*", -C, "{{ homelab_deploy_checkout_dir }}", rev-parse, HEAD]
+  register: homelab_deploy_head
+  changed_when: false
+  check_mode: false
+
+- name: Read which commit was deployed to the host
+  ansible.builtin.slurp:
+    src: /var/lib/homelab/deployed.json
+  register: homelab_deploy_manifest
+
+- name: Assert the host runs the wanted commit
+  ansible.builtin.assert:
+    that:
+      - homelab_deploy_version is not match('^[0-9a-f]{40}$') or homelab_deploy_head.stdout == homelab_deploy_version
+      - homelab_deploy_head.stdout.startswith((homelab_deploy_manifest.content | b64decode | from_json).commit)
+    fail_msg: >-
+      Wanted {{ homelab_deploy_version }}, checked out {{ homelab_deploy_head.stdout }}, last deployed
+      {{ (homelab_deploy_manifest.content | b64decode | from_json).commit }} (/var/lib/homelab/deployed.json).
+
+# ------------------------------------------------------------ host
+- name: Read the pools
+  ansible.builtin.command: zpool list -H -o name,health
+  register: homelab_deploy_zpool
+  changed_when: false
+  check_mode: false
+
+- name: Assert both pools are ONLINE
+  ansible.builtin.assert:
+    that: homelab_deploy_pools | map('regex_replace', '$', '\tONLINE') | difference(homelab_deploy_zpool.stdout_lines) | length == 0
+    fail_msg: "Pools {{ homelab_deploy_pools | join(' and ') }} must be ONLINE, found: {{ homelab_deploy_zpool.stdout_lines }}. Run: zpool status"
+
+- name: Check the k3s and firewall services
+  ansible.builtin.command: "systemctl {{ item }}"  # noqa: command-instead-of-module (read-only)
+  loop: [is-active k3s.service, is-active nftables.service, is-enabled nftables.service]
+  register: homelab_deploy_services
+  until: homelab_deploy_services.rc == 0
+  retries: "{{ (homelab_deploy_verify_timeout | int // 10) + 1 }}"
+  delay: 10
+  changed_when: false
+  check_mode: false
+
+- name: Read the live firewall
+  ansible.builtin.command: nft list table inet homelab
+  register: homelab_deploy_nft
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Assert the firewall drops by default and admits what the settings say
+  ansible.builtin.assert:
+    that:
+      - homelab_deploy_nft.rc == 0
+      - homelab_deploy_nft.stdout is search('hook input .*policy drop')
+      - homelab_deploy_nft_missing | length == 0
+    fail_msg: >-
+      The host firewall (nft list table inet homelab) is not active, does not drop by default, or lacks:
+      {{ homelab_deploy_nft_missing | join('; ') | default('nothing', true) }}. See /etc/nftables.conf.
+  vars:
+    homelab_deploy_nft_missing: >-
+      {%- set out = [] -%}
+      {%- set live = homelab_deploy_nft.stdout -%}
+      {%- for a in homelab_deploy_settings.homelab_cluster_allow_v4 | default([]) -%}
+        {%- if live is not search('[ {]' ~ (a | regex_replace('/32$', '') | regex_escape) ~ '[, }\n]') -%}{%- set _ = out.append('worker ' ~ a) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- for r in homelab_deploy_settings.homelab_firewall_allow | default([]) -%}
+        {%- set rule = 'ip saddr ' ~ (r.address | regex_replace('/32$', '')) ~ ' ' ~ (r.proto | default('tcp')) ~ ' dport ' ~ r.port -%}
+        {%- if live is not search((rule | regex_escape) ~ ' .*accept') -%}{%- set _ = out.append(rule) -%}{%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+# ------------------------------------------------------------ cluster
+# Workers with the label homelab.io/on-demand=true may be switched off (ADR 0036).
+- name: Wait until every node is Ready
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, get, nodes, --request-timeout=20s, "--selector=homelab.io/on-demand!=true", --output=json]
+  register: homelab_deploy_nodes
+  until: homelab_deploy_nodes.rc == 0 and homelab_deploy_not_ready | length == 0
+  retries: "{{ (homelab_deploy_verify_timeout | int // 10) + 1 }}"
+  delay: 10
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  vars: &problems
+    homelab_deploy_not_ready: "{{ lookup('ansible.builtin.template', 'not-ready.j2') | from_json }}"
+    homelab_deploy_objects: "{{ (homelab_deploy_nodes.stdout | default('{}', true) | from_json).get('items', []) }}"
+
+- name: Assert every node is Ready
+  ansible.builtin.assert:
+    that: homelab_deploy_nodes.rc == 0 and homelab_deploy_not_ready | length == 0
+    fail_msg: "Nodes: {{ homelab_deploy_nodes.stderr | default('', true) }} {{ homelab_deploy_not_ready | join('; ') }}. Run: k3s kubectl get nodes"
+  vars: *problems
+
+- name: Wait until Flux has applied the wanted commit everywhere
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - get
+      - gitrepositories.source.toolkit.fluxcd.io,kustomizations.kustomize.toolkit.fluxcd.io
+      - --namespace=flux-system
+      - --request-timeout=20s
+      - --output=json
+  register: homelab_deploy_flux
+  until: homelab_deploy_flux.rc == 0 and homelab_deploy_not_ready | length == 0
+  retries: "{{ (homelab_deploy_verify_timeout | int // 10) + 1 }}"
+  delay: 10
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  vars: &flux
+    homelab_deploy_not_ready: "{{ lookup('ansible.builtin.template', 'not-ready.j2') | from_json }}"
+    homelab_deploy_objects: "{{ (homelab_deploy_flux.stdout | default('{}', true) | from_json).get('items', []) }}"
+    homelab_deploy_revision: "{{ homelab_deploy_head.stdout }}"
+
+- name: Assert Flux has applied the wanted commit everywhere
+  ansible.builtin.assert:
+    that: homelab_deploy_flux.rc == 0 and homelab_deploy_not_ready | length == 0
+    fail_msg: >-
+      Flux is not at {{ homelab_deploy_head.stdout }}: {{ homelab_deploy_flux.stderr | default('', true) }} {{ homelab_deploy_not_ready | join('; ') }}.
+      Run: k3s kubectl -n flux-system get gitrepositories,kustomizations
+  vars: *flux
+
+- name: Wait until every Helm release of the platform is reconciled
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - get
+      - helmreleases.helm.toolkit.fluxcd.io
+      - --all-namespaces
+      - --selector=kustomize.toolkit.fluxcd.io/namespace=flux-system
+      - --request-timeout=20s
+      - --output=json
+  register: homelab_deploy_helm
+  until: homelab_deploy_helm.rc == 0 and homelab_deploy_not_ready | length == 0
+  retries: "{{ (homelab_deploy_verify_timeout | int // 10) + 1 }}"
+  delay: 10
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  vars: &helm
+    homelab_deploy_not_ready: "{{ lookup('ansible.builtin.template', 'not-ready.j2') | from_json }}"
+    homelab_deploy_objects: "{{ (homelab_deploy_helm.stdout | default('{}', true) | from_json).get('items', []) }}"
+
+- name: Assert every Helm release of the platform is reconciled
+  ansible.builtin.assert:
+    that: homelab_deploy_helm.rc == 0 and homelab_deploy_not_ready | length == 0
+    fail_msg: >-
+      Helm releases: {{ homelab_deploy_helm.stderr | default('', true) }} {{ homelab_deploy_not_ready | join('; ') }}.
+      Run: k3s kubectl get helmreleases -A
+  vars: *helm
+
+# ------------------------------------------------------------ as a client
+- name: Reach the LAN gateway from a client
+  ansible.builtin.wait_for:
+    host: "{{ homelab_deploy_settings.homelab_lan_gateway_ip }}"
+    port: "{{ 443 if homelab_deploy_settings.homelab_lan_domain | default('') | length > 0 else 80 }}"
+    timeout: "{{ homelab_deploy_verify_timeout | int }}"
+    msg: >-
+      The LAN gateway {{ homelab_deploy_settings.homelab_lan_gateway_ip }} does not answer from {{ homelab_deploy_verify_client }}.
+      Run on the server: k3s kubectl -n envoy-gateway-system get gateway,svc
+  delegate_to: "{{ homelab_deploy_verify_client | default('localhost', true) }}"
+  become: false
+  when: homelab_deploy_verify_client | length > 0 and homelab_deploy_settings.homelab_lan_enabled | default(false) | bool

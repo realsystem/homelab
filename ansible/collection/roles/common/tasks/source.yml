@@ -1,0 +1,77 @@
+---
+- name: Look for git
+  ansible.builtin.stat:
+    path: /usr/bin/git
+  register: homelab_deploy_git
+
+- name: Install git
+  ansible.builtin.apt:
+    name: git
+    update_cache: true
+    cache_valid_time: 3600
+  when: not homelab_deploy_git.stat.exists
+
+- name: Create the root-owned directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ homelab_deploy_checkout_dir | dirname }}", mode: "0755"}
+    - {path: /var/lib/realsystem, mode: "0700"}
+    - {path: /etc/homelab, mode: "0700"}
+  loop_control:
+    label: "{{ item.path }}"
+
+# A commit that is already there is not fetched again: an unchanged server needs no GitHub (ADR 0026).
+- name: Read which commit is checked out, and from where
+  ansible.builtin.command:  # noqa: command-instead-of-module (read-only query)
+    argv: [git, -C, "{{ homelab_deploy_checkout_dir }}", "{{ item.0 }}", "{{ item.1 }}", "{{ item.2 }}"]
+  loop:
+    - [rev-parse, --verify, HEAD]
+    - [config, --get, remote.origin.url]
+  loop_control:
+    label: "{{ item.0 }}"
+  register: homelab_deploy_present
+  changed_when: false
+  failed_when: false  # an interrupted first fetch; the next task repairs it
+  check_mode: false
+  when: homelab_deploy_git_dir.stat.exists
+
+- name: Check out the pinned version
+  ansible.builtin.git:
+    repo: "{{ homelab_deploy_repo_url }}"
+    dest: "{{ homelab_deploy_checkout_dir }}"
+    version: "{{ homelab_deploy_version }}"
+  environment:
+    GIT_TERMINAL_PROMPT: "0"
+  register: homelab_deploy_source
+  when:
+    - homelab_deploy_git.stat.exists or not ansible_check_mode
+    - homelab_deploy_present.results | map(attribute='stdout', default='') | list != [homelab_deploy_version, homelab_deploy_repo_url]
+
+- name: Remember which commit was there and which is wanted
+  ansible.builtin.set_fact:
+    homelab_deploy_commit: "{{ homelab_deploy_source.after | default(homelab_deploy_version, true) }}"
+    homelab_deploy_commit_before: "{{ homelab_deploy_present.results[0].stdout | default('') }}"
+
+- name: Read which settings and versions this commit knows
+  ansible.builtin.shell:
+    cmd: set -o pipefail; cat ansible/inventory/group_vars/all/homelab.yml ansible/roles/*/defaults/main.yml | grep -E '^[a-z0-9_]+:'
+    chdir: "{{ homelab_deploy_checkout_dir }}"
+    executable: /bin/bash
+  register: homelab_deploy_known
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Refuse settings this commit does not know
+  ansible.builtin.assert:
+    that: homelab_deploy_unknown | length == 0
+    fail_msg: >-
+      homelab_deploy_instance has names that version {{ homelab_deploy_commit }} does not know (a typing error?):
+      {{ homelab_deploy_unknown | join(', ') }}. See docs/CONFIG.md.
+  vars:
+    homelab_deploy_unknown: "{{ homelab_deploy_settings.keys() | difference(homelab_deploy_known.stdout_lines | map('regex_replace', ':.*$', '')) | sort }}"
+  when: not ansible_check_mode

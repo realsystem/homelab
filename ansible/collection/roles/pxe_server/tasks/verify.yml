@@ -1,0 +1,72 @@
+---
+# Read-only, usable alone with tasks_from: verify.
+- name: Read which commit is checked out
+  ansible.builtin.command:  # noqa: command-instead-of-module (read-only query)
+    argv: [git, -c, "safe.directory=*", -C, "{{ homelab_deploy_checkout_dir }}", rev-parse, HEAD]
+  register: homelab_deploy_head
+  changed_when: false
+  check_mode: false
+
+- name: Assert it is the wanted one
+  ansible.builtin.assert:
+    that: homelab_deploy_version is not match('^[0-9a-f]{40}$') or homelab_deploy_head.stdout == homelab_deploy_version
+    fail_msg: "Wanted {{ homelab_deploy_version }}, checked out {{ homelab_deploy_head.stdout }} in {{ homelab_deploy_checkout_dir }}."
+
+- name: Look for the mark that keeps the k3s deploy away from this machine
+  ansible.builtin.stat:
+    path: /etc/homelab/pxe-server-only
+  register: homelab_deploy_marker
+
+- name: Assert it is there
+  ansible.builtin.assert:
+    that: homelab_deploy_marker.stat.exists
+    fail_msg: /etc/homelab/pxe-server-only is missing, so "./deploy site" would not be refused here.
+
+- name: Wait for the network boot service
+  ansible.builtin.command: systemctl is-active homelab-pxe.service  # noqa: command-instead-of-module (read-only)
+  register: homelab_deploy_pxe_unit
+  until: homelab_deploy_pxe_unit.rc == 0
+  retries: "{{ (homelab_deploy_verify_timeout | int // 10) + 1 }}"
+  delay: 10
+  changed_when: false
+  check_mode: false
+
+- name: List the UDP ports it listens on
+  ansible.builtin.command: ss -Hlun
+  register: homelab_deploy_udp
+  changed_when: false
+  check_mode: false
+
+- name: Assert proxy DHCP and TFTP are there
+  ansible.builtin.assert:
+    that: homelab_deploy_udp.stdout is search(':' ~ item ~ ' ')
+    fail_msg: "Nothing listens on UDP {{ item }}. Run: journalctl -u homelab-pxe"
+    quiet: true
+  loop: [67, 69, 4011]
+
+- name: Find the address of the boot menu
+  ansible.builtin.shell:
+    cmd: set -o pipefail; grep -oE '^set base http://[0-9.:]+' /srv/homelab-pxe/http/boot.ipxe | head -n 1 | cut -d' ' -f3
+    executable: /bin/bash
+  register: homelab_deploy_base
+  changed_when: false
+  check_mode: false
+
+- name: Fetch the boot menu on the server
+  ansible.builtin.uri:
+    url: "{{ homelab_deploy_base.stdout }}/boot.ipxe"
+    return_content: true
+  register: homelab_deploy_menu
+  failed_when: homelab_deploy_menu.status != 200 or not homelab_deploy_menu.content.startswith('#!ipxe')
+
+- name: Fetch the boot menu as a client
+  ansible.builtin.uri:
+    url: "{{ homelab_deploy_base.stdout }}/boot.ipxe"
+    timeout: 20
+  register: homelab_deploy_menu_client
+  until: homelab_deploy_menu_client is succeeded
+  retries: 3
+  delay: 5
+  delegate_to: "{{ homelab_deploy_verify_client | default('localhost', true) }}"
+  become: false
+  when: homelab_deploy_verify_client | length > 0

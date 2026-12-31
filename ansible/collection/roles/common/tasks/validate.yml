@@ -1,0 +1,85 @@
+---
+# Read-only. What both kinds of machine need. The caller defines homelab_deploy_settings (what instance.yml will hold).
+- name: Read the facts these checks need
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", distribution, env, user]
+
+- name: Check the version and the source
+  ansible.builtin.assert:
+    that:
+      - >-
+        homelab_deploy_version is match('^[0-9a-f]{40}$')
+        or (homelab_deploy_allow_unpinned | bool and homelab_deploy_version is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$'))
+      - homelab_deploy_settings.homelab_repo_url | default(homelab_deploy_repo_url) is match('^https://')
+      - homelab_deploy_checkout_dir is match('^/[A-Za-z0-9._/-]+$')
+    fail_msg: >-
+      homelab_deploy_version must be a full commit SHA (40 characters), or a branch with homelab_deploy_allow_unpinned.
+      The repository must have an https URL, because Flux reads it too. homelab_deploy_checkout_dir must be an absolute path.
+
+- name: Check the names and modes in the instance settings
+  ansible.builtin.assert:
+    that:
+      - homelab_deploy_settings.keys() | reject('match', '^[a-z][a-z0-9_]*$') | list | length == 0
+      - homelab_deploy_settings.homelab_allow_wipe is not defined
+      - homelab_deploy_settings.homelab_repo_mode in ['commit', 'signed-tag']
+      - homelab_deploy_settings.homelab_repo_ref is not defined
+    fail_msg: >-
+      homelab_deploy_instance: names are lowercase variables of docs/CONFIG.md; homelab_allow_wipe is never accepted here
+      (this role does not erase disks); homelab_repo_mode is commit (default) or signed-tag, and homelab_repo_ref does not
+      belong here, because a branch would move without a deploy.
+
+- name: Check the machine
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['user_uid'] | int == 0
+      - ansible_facts['distribution'] == 'Ubuntu'
+    fail_msg: >-
+      This needs Ubuntu and root (set become: true in the play); found {{ ansible_facts['distribution'] }}
+      as {{ ansible_facts['user_id'] }}.
+
+- name: Look for an earlier checkout
+  ansible.builtin.stat:
+    path: "{{ homelab_deploy_checkout_dir }}/.git"
+  register: homelab_deploy_git_dir
+
+- name: Look for local changes in it
+  ansible.builtin.command:  # noqa: command-instead-of-module (read-only query)
+    argv: [git, -c, "safe.directory=*", -C, "{{ homelab_deploy_checkout_dir }}", status, --porcelain, --untracked-files=no]
+  register: homelab_deploy_local_changes
+  changed_when: false
+  check_mode: false
+  when: homelab_deploy_git_dir.stat.exists
+
+- name: Refuse to discard local changes
+  ansible.builtin.assert:
+    that: homelab_deploy_local_changes.stdout | default('') | length == 0
+    fail_msg: >-
+      {{ homelab_deploy_checkout_dir }} has local changes. Look at them with "git diff" there, move them to the
+      repository or undo them, then run this again.
+
+- name: Look for the settings now on the machine
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/etc/homelab/instance.yml, /var/lib/realsystem/homelab.json]
+  register: homelab_deploy_files
+
+- name: Read the settings now on the machine
+  ansible.builtin.slurp:
+    src: /etc/homelab/instance.yml
+  register: homelab_deploy_instance_raw
+  when: homelab_deploy_files.results[0].stat.exists
+  no_log: true
+
+# Settings somebody wrote by hand must not disappear because nobody told the orchestrator about them.
+- name: Refuse to drop hand-made settings
+  ansible.builtin.assert:
+    that: homelab_deploy_dropped | length == 0 or homelab_deploy_allow_removals | bool
+    fail_msg: >-
+      /etc/homelab/instance.yml was not written by this role and has settings that homelab_deploy_instance lacks:
+      {{ homelab_deploy_dropped | join(', ') }}. Add them, or set homelab_deploy_allow_removals: true to drop them.
+      Nothing was changed.
+  vars:
+    homelab_deploy_dropped: >-
+      {{ (homelab_deploy_instance_raw.content | default('') | b64decode | from_yaml or {}).keys()
+         | difference(homelab_deploy_settings.keys()) | sort }}
+  when: not homelab_deploy_files.results[1].stat.exists

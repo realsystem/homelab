@@ -1,0 +1,15 @@
+---
+- name: Find reasons to deploy
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: reasons
+
+- name: Check the health of an unchanged server
+  when: homelab_deploy_reasons | length == 0
+  block:
+    - name: Verify the server as it is
+      ansible.builtin.include_tasks: verify.yml
+  rescue:
+    - name: Deploy again because of it
+      ansible.builtin.set_fact:
+        homelab_deploy_reasons: ["the server is not healthy: {{ ansible_failed_task.name }}"]

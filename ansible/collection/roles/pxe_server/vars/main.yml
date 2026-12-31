@@ -1,0 +1,6 @@
+---
+homelab_deploy_settings: "{{ {'homelab_repo_mode': 'commit'} | combine(homelab_deploy_instance, {'homelab_pxe_enabled': true}) }}"
+# What instance.yml will hold. Rendered through JSON, so that the text is the same every time.
+homelab_deploy_content: |
+  # Written by Ansible (role realsystem.homelab.pxe_server). Changes made here are overwritten.
+  {{ homelab_deploy_settings | to_json | from_json | to_nice_yaml(indent=2, width=1000) }}

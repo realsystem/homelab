@@ -1,0 +1,4 @@
+---
+- name: Stop, this role is internal
+  ansible.builtin.fail:
+    msg: Use realsystem.homelab.cluster or realsystem.homelab.pxe_server.

@@ -1,0 +1,9 @@
+---
+- name: Run one role of the collection
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Run it
+      ansible.builtin.include_role:
+        name: "realsystem.homelab.{{ role }}"
+        tasks_from: "{{ entry | default('main') }}"

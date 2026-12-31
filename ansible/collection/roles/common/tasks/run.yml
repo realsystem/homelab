@@ -1,0 +1,50 @@
+---
+# Runs "./deploy <homelab_deploy_verb>" detached from this connection and waits for it.
+- name: Remove the finished unit of an earlier run
+  ansible.builtin.shell:  # noqa: command-instead-of-module (the unit need not exist)
+    cmd: systemctl stop homelab-deploy.service 2>/dev/null; systemctl reset-failed homelab-deploy.service 2>/dev/null; true
+  changed_when: false
+
+- name: "Start ./deploy {{ homelab_deploy_verb }}"
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --unit=homelab-deploy
+      - "--description=homelab ./deploy {{ homelab_deploy_verb }}"
+      - --property=Type=exec
+      - --property=RemainAfterExit=yes
+      - "--property=RuntimeMaxSec={{ homelab_deploy_timeout | int }}"
+      - --setenv=HOME=/root
+      - --setenv=LANG=C.UTF-8
+      - "--setenv=SUDO_USER={{ ansible_facts['env']['SUDO_USER'] | default('root', true) }}"
+      - "{{ homelab_deploy_checkout_dir }}/deploy"
+      - "{{ homelab_deploy_verb }}"
+  changed_when: homelab_deploy_verb != 'check'
+
+- name: Wait for it
+  ansible.builtin.include_tasks: wait.yml
+
+- name: Find what went wrong
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      journalctl -o cat -u homelab-deploy.service _SYSTEMD_INVOCATION_ID="$(systemctl show -P InvocationID homelab-deploy.service)" |
+      grep -E '^(TASK|fatal:|failed:|\[ERROR\])|^ +msg:|^E:' | grep -E -B1 -A1 '^(fatal:|failed:|\[ERROR\]|E:)' | cut -c1-600 | tail -n 12
+    executable: /bin/bash
+  register: homelab_deploy_excerpt
+  changed_when: false
+  failed_when: false
+  when: "'Result=success' not in homelab_deploy_unit.stdout_lines or 'ExecMainStatus=0' not in homelab_deploy_unit.stdout_lines"
+
+- name: Stop when it failed
+  ansible.builtin.assert:
+    that: homelab_deploy_excerpt is skipped
+    fail_msg: >-
+      {{ ['./deploy ' ~ homelab_deploy_verb ~ ' failed (' ~ homelab_deploy_unit.stdout_lines | join(', ') ~ ').',
+          'Look on the machine: journalctl -u homelab-deploy, and /var/log/homelab/deploy.log']
+         + homelab_deploy_excerpt.stdout_lines | default([]) }}
+    quiet: true
+
+- name: Remove the finished unit
+  ansible.builtin.command: systemctl stop homelab-deploy.service  # noqa: command-instead-of-module
+  changed_when: false

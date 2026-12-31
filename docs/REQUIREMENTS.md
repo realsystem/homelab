@@ -50,6 +50,8 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 | HL-057 | `worker.sh off` switches a physical worker off only when it is empty, and only its named disk can be erased | M | `proxmox/tests/worker.sh` (CI, stub machine) | [V] |
 | HL-059 | A datastore is made only on disks that are named and empty; installing the backup server again leaves its datastore as it was | M | `proxmox/tests/pbs.sh` (CI, stubs); CI `pbs-install` (real installer in a VM) | [V] |
 | HL-058 | A physical worker without its cluster for 10 minutes shuts down, unless it is on hold; the server removes only on-demand workers that are away | M | `proxmox/tests/worker.sh` (CI, stubs) | [V] |
+| HL-060 | A deploy from an orchestrator puts host and Flux at the same commit, is recorded only after an independent check, and changes nothing when nothing changed | M | `tests/collection/run.sh` (CI, stand-ins for k3s, ZFS and `./deploy`); real deploy in a VM | [V] |
+| HL-061 | On an installed machine no deploy from an orchestrator makes, imports or erases a pool, and a network boot server never becomes a k3s server | M | `tests/collection/run.sh` (CI) | [V] |
 | HL-036 | k3s crash loops stop after the configured limit and alert | S | systemd start limits on k3s | [V] |
 
 ## Telemetry ingest

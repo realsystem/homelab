@@ -1,0 +1,25 @@
+---
+all:
+  vars:
+    # The full SHA of a commit on main. The same one for the collection, the servers and Flux.
+    homelab_deploy_version: "0000000000000000000000000000000000000000"
+  children:
+    homelab_cluster:
+      hosts:
+        k3s-server: {ansible_host: 192.0.2.10, ansible_user: ops}
+      vars:
+        # docs/CONFIG.md. Secrets belong in an encrypted file, for example with SOPS.
+        homelab_deploy_instance:
+          homelab_exposure: none
+          homelab_lan_enabled: true
+          homelab_lan_pool: 192.0.2.240-192.0.2.249
+          homelab_lan_gateway_ip: 192.0.2.240
+        homelab_deploy_workers_v4: [192.0.2.11]
+        homelab_deploy_firewall_allow:
+          - {address: 192.0.2.30, port: 9100, proto: tcp, service: metrics}
+    homelab_boot_server:
+      hosts:
+        boot-server: {ansible_host: 192.0.2.20, ansible_user: ops}
+      vars:
+        homelab_deploy_instance:
+          homelab_pxe_ubuntu_enabled: true

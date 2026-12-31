@@ -55,6 +55,8 @@ Verbs map to playbooks: `check`, `site` (default), `status`, `upgrade` (with rol
 `drift` (read-only), `restore-drill`. No logic lives in the shim. Collections are vendored,
 so the shim installs only `ansible-core` and `git` from the Ubuntu archive (ADR 0016).
 
+From another computer, the Ansible collection in `ansible/collection/` runs the shim over SSH at a pinned commit (ADR 0039).
+
 An alternative with no shim at all is documented too:
 `ansible-pull -U <repo> ansible/playbooks/site.yml`.
 

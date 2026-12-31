@@ -1,0 +1,19 @@
+{#- JSON list of what is wrong with homelab_deploy_objects; empty means all is well. With homelab_deploy_revision,
+    everything that comes from the repository's GitRepository must also be at that commit. -#}
+{%- set out = [] -%}
+{%- set want = homelab_deploy_revision | default('') -%}
+{%- if homelab_deploy_objects | length == 0 and homelab_deploy_expect_some | default(true) -%}{%- set _ = out.append('none found') -%}{%- endif -%}
+{%- for o in homelab_deploy_objects -%}
+  {%- set name = o.kind ~ ' ' ~ o.metadata.name -%}
+  {%- set st = o.status | default({}) -%}
+  {%- set ready = st.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | first | default({}) -%}
+  {%- if o.spec.suspend | default(false) -%}{%- set _ = out.append(name ~ ' is suspended') -%}
+  {%- elif ready.status | default('') != 'True' -%}{%- set _ = out.append(name ~ ' is not Ready: ' ~ (ready.message | default('no status yet'))[:300]) -%}
+  {%- elif o.kind != 'Node' and st.observedGeneration | default(0) != o.metadata.generation -%}{%- set _ = out.append(name ~ ' has not seen its latest settings') -%}
+  {%- elif want and o.kind == 'GitRepository' and o.metadata.name == 'homelab' and not (st.artifact.revision | default('')).endswith(want) -%}
+    {%- set _ = out.append(name ~ ' is at ' ~ st.artifact.revision | default('nothing')) -%}
+  {%- elif want and o.kind == 'Kustomization' and o.spec.sourceRef.name == 'homelab' and not (st.lastAppliedRevision | default('')).endswith(want) -%}
+    {%- set _ = out.append(name ~ ' is at ' ~ st.lastAppliedRevision | default('nothing')) -%}
+  {%- endif -%}
+{%- endfor -%}
+{{ out | to_json }}

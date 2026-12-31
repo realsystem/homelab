@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for zpool list: one line per file in /run/stub/pools, with its content as the health.
+for p in /run/stub/pools/*; do
+  [ -e "$p" ] || continue
+  case "$*" in *health*) printf '%s\t%s\n' "${p##*/}" "$(cat "$p")" ;; *) echo "${p##*/}" ;; esac
+done

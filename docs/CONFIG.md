@@ -74,6 +74,7 @@ pool `lan` (annotation `metallb.io/address-pool: lan`).
 | `homelab_ssh_port` | `22` | |
 | `homelab_ssh_allow_v4` / `_v6` | RFC1918 + tailnet range / ULA + link-local | Sources allowed to reach SSH |
 | `homelab_cluster_allow_v4` | `[]` | Worker addresses allowed to reach API, kubelet, flannel VXLAN and MetalLB gossip |
+| `homelab_firewall_allow` | `[]` | More ports of the host to open, each for one source: `[{address: 192.0.2.30, port: 9100, proto: tcp, service: metrics}]`. `proto` (`tcp`, `udp`) and `service` are optional |
 
 ## Watchdog and alerts (ADR 0012, 0013)
 
@@ -172,7 +173,7 @@ The sink is reachable through the `ingest` Service in the exposure mode set by `
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `homelab_repo_mode` | `branch` | `branch`, or `signed-tag`: Flux applies only the highest `vX.Y.Z` tag with a valid OpenPGP signature |
+| `homelab_repo_mode` | `branch` | `branch`; `commit`: Flux follows exactly the commit this deploy runs from ([ADR 0039](adr/0039-deploy-from-an-orchestrator.md)), which must be on a branch of the public repository; or `signed-tag`: Flux applies only the highest `vX.Y.Z` tag with a valid OpenPGP signature |
 | `HOMELAB_GIT_SIGNING_KEY_FILE` (env, first run) | none | Your armored OpenPGP public key, for signed-tag mode |
 | `homelab_drift_calendar` | `05:30` daily | Read-only drift check; differences go to ntfy |
 
@@ -210,6 +211,8 @@ Priority classes for pods: `homelab-platform`, `homelab-ingest`, `homelab-batch`
 | `TS_AUTHKEY` | Host joins the tailnet (tailscale mode) |
 | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET` | Tailscale Kubernetes operator (tailscale mode) |
 | `HOMELAB_ALLOW_WIPE=yes` | Consent to erase disks with existing data |
+
+With the Ansible collection these are options of its roles: [collection](../ansible/collection/README.md).
 
 Pass them with `sudo VAR=value ./deploy`. They are stored root-only under
 `/etc/homelab/`, so re-runs do not need them again.

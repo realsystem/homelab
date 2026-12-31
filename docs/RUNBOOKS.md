@@ -54,6 +54,29 @@ The receiver is the Uptime Kuma from `edge_server/ops/monitor` (no second monito
    highest signed `vX.Y.Z` tag; merged PRs wait until you sign a new tag.
 5. Check: `kubectl -n flux-system get gitrepository homelab` shows the tag and "verified".
 
+## Deploy from an orchestrator (ADR 0039)
+
+The collection in [`ansible/collection`](../ansible/collection/README.md) runs `./deploy` over SSH. An example is in
+`ansible/examples/`.
+
+**Take over a server that was deployed by hand.**
+1. Put everything from its `/etc/homelab/instance.yml` into `homelab_deploy_instance`. Leave out `homelab_repo_ref`, and
+   `homelab_repo_mode` unless it is `signed-tag`. List the workers in `homelab_deploy_workers_v4`.
+2. Run with `--check --diff`. It names settings and workers you forgot, and the settings that will change.
+3. Run it. The age key on the server stays as it is. The new checkout is `/opt/realsystem/homelab`, and the timers use it
+   from now on. Remove the old checkout, so that nobody deploys from it.
+
+**New version.** Set `homelab_deploy_version` to a newer commit on `main`. Host and Flux move together. If it pins a newer
+k3s, `./deploy upgrade` runs first.
+
+**Go back.** Set the earlier commit. If it pins an older k3s than the one running, the role refuses: k3s cannot go back.
+
+**It failed.** The message has the failed task. On the server: `sudo journalctl -u homelab-deploy`. If the connection was
+lost, the deploy went on; the next run waits for it. Fix the cause and run it again.
+
+**"This machine is a network boot server".** `/etc/homelab/pxe-server-only` says so; `./deploy pxe-server` wrote it. Remove
+it, and `/etc/systemd/system/homelab-pxe.service`, only if the machine is really to become the k3s server.
+
 ## An upgrade went wrong
 
 `./deploy upgrade` rolls k3s back by itself and alerts ("k3s UPGRADE ROLLED BACK"). Then:
@@ -260,7 +283,8 @@ Needed when the homelab servers themselves are to be installed (ADR 0029). The m
    homelab_pxe_proxmox_iso_url: https://enterprise.proxmox.com/iso/proxmox-ve_9.3-1.iso
    homelab_pxe_proxmox_iso_sha256: cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36
    ```
-2. **`sudo ./deploy pxe-server`**, never plain `./deploy`: that builds the k3s server.
+2. **`sudo ./deploy pxe-server`**. It also marks the machine, so that plain `./deploy`, which builds the k3s server, refuses to
+   run there. On a machine set up by an older version, the existing `homelab-pxe.service` without k3s has the same effect.
 3. In its own firewall open UDP 67, 69 and 4011 and TCP 8069 on that interface. Rules by source address
    are not enough for port 67: a client asks before it has an address.
 

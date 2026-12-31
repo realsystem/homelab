@@ -1,0 +1,28 @@
+---
+# Read-only, needs no checkout. Runs first in main.yml, or alone with tasks_from: validate.
+# First of all: is this the right kind of machine?
+- name: Look for k3s
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/usr/local/bin/k3s, /var/lib/rancher/k3s]
+  register: homelab_deploy_found
+
+- name: Refuse a k3s machine
+  ansible.builtin.assert:
+    that: homelab_deploy_found.results | selectattr('stat.exists') | length == 0
+    fail_msg: >-
+      k3s is installed here. This role is for a machine that is only a network boot server; on the k3s server use the role
+      realsystem.homelab.cluster with homelab_pxe_enabled in its settings. Nothing was changed.
+
+- name: Check input, machine and earlier settings
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: validate
+
+- name: Check there is something to offer
+  ansible.builtin.assert:
+    that: >-
+      homelab_deploy_settings.homelab_pxe_ubuntu_enabled | default(true) | bool
+      or [homelab_deploy_settings.homelab_pxe_proxmox_iso_url | default(''), homelab_deploy_settings.homelab_pxe_pbs_iso_url | default(''),
+          homelab_deploy_settings.homelab_pxe_truenas_iso_url | default('')] | join('') | length > 0
+    fail_msg: Turn at least one installer on in homelab_deploy_instance (docs/CONFIG.md, "Network boot").

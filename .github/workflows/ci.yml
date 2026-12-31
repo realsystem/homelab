@@ -56,7 +56,7 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh tests/pxe/pbs-install.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/ansible/files/homelab-worker-guard proxmox/ansible/files/homelab-worker-reaper proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/collection/run.sh tests/collection/stub/* tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh tests/pxe/pbs-install.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/ansible/files/homelab-worker-guard proxmox/ansible/files/homelab-worker-reaper proxmox/*.sh proxmox/*/*.sh
       - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
@@ -73,6 +73,31 @@ jobs:
         run: proxmox/tests/worker.sh
       - name: Backup server against stubs
         run: proxmox/tests/pbs.sh
+
+  # The collection an orchestrator uses (ADR 0039). The converge test uses stand-ins for k3s, ZFS and ./deploy; the real
+  # deploy needs a machine with the server's operating system and disks.
+  collection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install tooling
+        run: pip install -r requirements-ci.txt
+      - name: ansible-lint
+        working-directory: ansible/collection
+        run: ansible-lint
+      - name: Build, install and syntax-check the example
+        run: |
+          set -euo pipefail
+          ansible-galaxy collection build ansible/collection --output-path /tmp/built
+          ansible-galaxy collection install /tmp/built/realsystem-homelab-*.tar.gz -p /tmp/collections
+          cd ansible/examples
+          ANSIBLE_COLLECTIONS_PATH=/tmp/collections ansible-playbook -i inventory.yml --syntax-check deploy.yml
+      - name: Install, change, refuse, repair
+        run: tests/collection/run.sh
 
   manifests:
     runs-on: ubuntu-latest
@@ -303,7 +328,7 @@ jobs:
         run: |
           set -euo pipefail
           pip install -q "autonomy-core[cli] @ git+https://github.com/realsystem/autonomy@8a2c0ed391f57be3096aca261ada49f0eda7596b#subdirectory=core/python"
-          python -m autonomy_core.cli secrets scan ansible/roles ansible/playbooks ansible/inventory \
+          python -m autonomy_core.cli secrets scan ansible/roles ansible/playbooks ansible/inventory ansible/collection ansible/examples \
             clusters platform docs tests lab deploy --allowlist .secrets-allowlist
           # .sops.yaml at the root is the SOPS config, not an encrypted file
           files=$(git ls-files '*.sops.yaml' '*.sops.yml' '*.sops.json' | grep -v '^\.sops\.yaml$' || true)

@@ -1,0 +1,25 @@
+---
+# The new version or settings did not pass the read-only check: the machine still runs the old ones, so put them back.
+- name: Put the earlier settings back
+  ansible.builtin.copy:
+    src: /etc/homelab/instance.yml.previous
+    dest: /etc/homelab/instance.yml
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  when: homelab_deploy_files.results[0].stat.exists and homelab_deploy_written is changed
+
+- name: Remove settings that were not there before
+  ansible.builtin.file:
+    path: /etc/homelab/instance.yml
+    state: absent
+  when: not homelab_deploy_files.results[0].stat.exists
+
+- name: Go back to the earlier commit
+  ansible.builtin.command:  # noqa: command-instead-of-module (never fetches)
+    argv: [git, -C, "{{ homelab_deploy_checkout_dir }}", checkout, --quiet, --detach, "{{ homelab_deploy_commit_before }}"]
+  changed_when: true
+  when: homelab_deploy_commit_before | length > 0 and homelab_deploy_commit_before != homelab_deploy_commit

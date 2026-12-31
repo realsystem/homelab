@@ -1,0 +1,24 @@
+---
+# ansible-galaxy collection install "git+https://github.com/realsystem/homelab.git#/ansible/collection/,<commit>"
+# ansible-playbook -i inventory.yml deploy.yml --check --diff     # then without --check
+- name: Check every machine before the first change anywhere
+  hosts: homelab_cluster:homelab_boot_server
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check input and machine
+      ansible.builtin.include_role:
+        name: "realsystem.homelab.{{ 'cluster' if 'homelab_cluster' in group_names else 'pxe_server' }}"
+        tasks_from: validate
+
+- name: The k3s server
+  hosts: homelab_cluster
+  become: true
+  roles:
+    - role: realsystem.homelab.cluster
+
+- name: The network boot server
+  hosts: homelab_boot_server
+  become: true
+  roles:
+    - role: realsystem.homelab.pxe_server

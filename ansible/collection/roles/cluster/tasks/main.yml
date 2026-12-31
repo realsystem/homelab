@@ -1,0 +1,100 @@
+---
+- name: Check everything that can be checked before the first change
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Wait for a deploy that is still running
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: wait
+  when: not ansible_check_mode
+
+- name: Read the state of the last deploy
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: state
+
+- name: Prepare, and go back if the new version or settings are refused
+  block:
+    - name: Fetch the pinned version
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: source
+
+    - name: Compare the pinned k3s with the installed one
+      ansible.builtin.include_tasks: k3s-version.yml
+      when: homelab_deploy_has_k3s and not ansible_check_mode
+
+    - name: Write the settings
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: settings
+
+    # force: false: an existing key is never touched, whatever happened since the checks above.
+    - name: Install the age key, once
+      ansible.builtin.copy:
+        src: "{{ homelab_deploy_age_key_file }}"
+        dest: /etc/homelab/age.key
+        owner: root
+        group: root
+        mode: "0600"
+        force: false
+      diff: false
+      no_log: true
+      when: not homelab_deploy_has_key
+
+    - name: Decide whether the installer has to run
+      ansible.builtin.include_tasks: decide.yml
+
+    - name: Check with the repository's own preflight, which changes nothing
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: run
+      vars:
+        homelab_deploy_verb: check
+      when: homelab_deploy_reasons | length > 0 and not ansible_check_mode
+  rescue:
+    - name: Put the earlier version and settings back
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: restore
+      when: not ansible_check_mode and homelab_deploy_commit_before is defined
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg:
+          - "Refused before the deploy, at: {{ ansible_failed_task.name }}. The server still runs what it ran before."
+          - "{{ ansible_failed_result.msg | default('see the output above') }}"
+
+- name: Report what a real run would do
+  ansible.builtin.debug:
+    msg: "Would run ./deploy because: {{ homelab_deploy_reasons | join('; ') }}"
+  changed_when: true
+  when: ansible_check_mode and homelab_deploy_reasons | length > 0
+
+- name: Deploy
+  when: homelab_deploy_reasons | length > 0 and not ansible_check_mode
+  block:
+    - name: Upgrade k3s first, with the repository's own rollback
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: run
+      vars:
+        homelab_deploy_verb: upgrade
+      when: homelab_deploy_upgrade | default(false)
+
+    - name: Deploy the server
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: run
+      vars:
+        homelab_deploy_verb: site
+
+- name: Verify the server
+  ansible.builtin.include_tasks: verify.yml
+  when: not ansible_check_mode and homelab_deploy_reasons | length > 0
+
+- name: Record the result
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: record
+  when: not ansible_check_mode and homelab_deploy_reasons | length > 0
