@@ -1,0 +1,31 @@
+---
+# Play this on every machine that has items. Nothing here stops the run: each item ends as saved, off or failed, and finish.yml judges.
+- name: Connect
+  ansible.builtin.ping:
+  register: backup_ping
+  ignore_unreachable: true
+  ignore_errors: true  # noqa: ignore-errors  the next task decides, with the reason
+
+# "Off" excuses only a machine that may be off. A refused login or a changed host key is always a failure.
+- name: Machine cannot be used
+  ansible.builtin.set_fact:
+    backup_results: >-
+      {%- set out = [] -%}
+      {%- for i in backup_asked -%}
+      {%-   set _ = out.append({'machine': inventory_hostname, 'item': i.key, 'state': backup_state, 'why': backup_why}) -%}
+      {%- endfor -%}
+      {{ out }}
+  vars:
+    backup_text: "{{ backup_ping.msg | default('no answer') | string }}"
+    backup_may_be_off: "{{ on_demand | default(false) | bool and not (backup_wake | bool and backup_power | length > 0) }}"
+    backup_state: "{{ 'off' if backup_may_be_off and backup_text is search(backup_off_pattern) else 'failed' }}"
+    backup_why: >-
+      {{ 'switched on, but it did not come up. It is still on' if backup_woken | default(false)
+         else 'no login: ' ~ backup_text | trim | truncate(200, true, '...') }}
+  when: backup_ping.ping | default('') != 'pong'
+
+- name: Collect and store each item
+  ansible.builtin.include_tasks: item.yml
+  loop: "{{ backup_asked }}"
+  loop_control: {loop_var: backup_item, label: "{{ backup_item.key }}"}
+  when: backup_ping.ping | default('') == 'pong'

@@ -1,0 +1,79 @@
+---
+# Once, on the controller, after the collecting: retention, second copy, report. Fails at the end if anything is not as it must be.
+- name: Finish (on the controller)
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Apply the retention
+      ansible.builtin.command: {argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", prune]}
+      environment: "{{ backup_env }}"
+      register: backup_pruned
+      changed_when: false
+      failed_when: false
+      when: not backup_report_only | bool
+
+    - name: Bring the second copy up to date
+      ansible.builtin.command: {argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", copy]}
+      environment: "{{ backup_env }}"
+      register: backup_copied
+      changed_when: false
+      failed_when: false
+      when: not backup_report_only | bool
+
+    - name: Look at what the store holds
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", status]
+        stdin: "{{ backup_question | to_json }}"
+      environment: "{{ backup_env }}"
+      register: backup_status
+      changed_when: false
+      vars:
+        backup_question:
+          machines: "{{ backup_machines }}"
+          only: "{{ backup_only }}"
+          ran: "{{ not backup_report_only | bool }}"
+          everything: "{{ backup_scope | default(groups['all']) | length == groups['all'] | length }}"
+          copy_error: "{{ backup_copied.stderr | default('') if backup_copied.rc | default(0) != 0 else '' }}"
+          prune_error: "{{ backup_pruned.stderr | default('') if backup_pruned.rc | default(0) != 0 else '' }}"
+        # Names and ages only: the items themselves hold passwords
+        backup_machines: >-
+          {%- set out = [] -%}
+          {%- for h in groups['all'] if h in backup_scope | default(groups['all']) -%}
+          {%-   set items = {} -%}
+          {%-   for name, i in (hostvars[h].backup_items | default({})).items() -%}
+          {%-     set _ = items.update({name: {'enabled': i.enabled | default(true), 'max_age_days': i.max_age_days | default(0)} if i else {}}) -%}
+          {%-   endfor -%}
+          {%-   set _ = out.append({'machine': h, 'items': items, 'results': hostvars[h].backup_results | default([]),
+                                    'max_age_days': hostvars[h].backup_max_age_days | default(backup_max_age_days)}) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Judge
+      ansible.builtin.set_fact:
+        backup_report: "{{ backup_status.stdout | from_json }}"
+
+    - name: Report
+      ansible.builtin.debug: {msg: "{{ backup_report.lines }}"}
+
+    - name: Tell the owner
+      ansible.builtin.uri:
+        url: "{{ backup_notify.url }}"
+        method: POST
+        headers: "{{ backup_notify.headers | default({}) }}"
+        body_format: json
+        body: "{{ backup_notify.body | default({}) | combine({'title': backup_report.title, 'message': backup_report.message}) }}"
+        status_code: [200, 201, 202, 204]
+        timeout: 15
+      no_log: true
+      register: backup_told
+      failed_when: false
+      changed_when: false
+      when: backup_notify | length > 0 and not backup_report.ok
+
+    - name: Everything that should be saved is saved
+      ansible.builtin.assert:
+        that: backup_report.ok
+        fail_msg: >-
+          {{ backup_report.title }}, see the report above.
+          {{ 'The message to the owner could not be sent either.' if backup_told.status | default(200) not in [200, 201, 202, 204] else '' }}
+        success_msg: "{{ backup_report.rows | length }} items, all good"

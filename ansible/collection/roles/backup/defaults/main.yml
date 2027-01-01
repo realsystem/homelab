@@ -1,0 +1,26 @@
+---
+# Descriptions: meta/argument_specs.yml. What to copy is in backup_items; the store is on the controller.
+backup_items: {}
+backup_only: ""
+backup_report_only: false
+backup_restore_from: ""
+backup_restore_at: ""
+backup_restore_to: /restore
+backup_workdir: /var/lib/realsystem-backup
+backup_never: []
+backup_max_age_days: 2
+backup_timeout: 600
+backup_lock_file: ""
+backup_lock_seconds: 7200
+backup_store: /store
+backup_staging: /staging
+backup_copy: {}
+backup_keep: --keep-within 2d --keep-daily 14 --keep-weekly 8 --keep-monthly 12
+backup_notify: {}
+backup_off_pattern: 'Connection timed out|No route to host|Host is down|Connection refused|open failed'
+backup_power: {}
+backup_wake: false
+backup_target_user: backup-store
+backup_target_dir: /srv/backup-store
+backup_target_keys: []
+backup_target_min_free_mb: 2048

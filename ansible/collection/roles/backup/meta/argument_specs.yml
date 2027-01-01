@@ -1,0 +1,80 @@
+---
+argument_specs:
+  main:
+    short_description: Collect the items of this machine and put them into the encrypted store
+    description:
+      - Play store.yml once before, and finish.yml once after. README.md has the whole play.
+      - Only reads from machines and devices; what it collects is removed again in the same run.
+    options: &options
+      backup_items:
+        type: dict
+        default: {}
+        description:
+          - What to save from this machine, by name. Keys of an item are described in files/collect.py.
+          - A switch or an SNMP device is an item of the machine that can reach it.
+      backup_password:
+        type: str
+        required: true
+        no_log: true
+        description:
+          - >-
+            Opens the store and the second copy. Without it both are unreadable, so keep it on paper too.
+      backup_only: {type: str, default: "", description: [Comma-separated names of items. Empty means all.]}
+      backup_report_only: {type: bool, default: false, description: [Contact no machine, only report what the store holds.]}
+      backup_workdir:
+        type: path
+        default: /var/lib/realsystem-backup
+        description:
+          - >-
+            Folder on the machine for the collected file, for the seconds until it is fetched.
+      backup_never: {type: list, elements: str, default: [], description: [Patterns that are never copied, whatever an item says.]}
+      backup_max_age_days:
+        type: float
+        default: 2
+        description:
+          - >-
+            An item whose newest backup is older is reported as too old. Can be set for each item.
+      backup_timeout: {type: int, default: 600, description: [Seconds for one item.]}
+      backup_lock_file:
+        type: str
+        default: ""
+        description:
+          - >-
+            While this file is there and younger than backup_lock_seconds somebody deploys; the machine's files are not copied then.
+      backup_lock_seconds: {type: int, default: 7200, description: [See backup_lock_file.]}
+      backup_store: {type: path, default: /store, description: [The store, a folder on the controller.]}
+      backup_staging:
+        type: path
+        default: /staging
+        description:
+          - >-
+            Folder on the controller for the time between fetching and storing. Not encrypted: use memory.
+      backup_copy:
+        type: dict
+        default: {}
+        description:
+          - "The machine with the second copy, prepared by target.yml: host, known_hosts, private_key, user, ssh_options. Empty means no second copy."
+      backup_keep:
+        type: str
+        default: --keep-within 2d --keep-daily 14 --keep-weekly 8 --keep-monthly 12
+        description:
+          - >-
+            Retention of the first store, options of "restic forget".
+      backup_notify:
+        type: dict
+        default: {}
+        description:
+          - >-
+            Where to send a message if something needs attention: url, headers, body. Gets title and message as JSON.
+      backup_off_pattern:
+        type: str
+        default: 'Connection timed out|No route to host|Host is down|Connection refused|open failed'
+        description:
+          - >-
+            How the error of a machine that is off looks.
+      backup_power:
+        type: dict
+        default: {}
+        description:
+          - "How wake.yml switches the machine on: command (on the controller), off_check (command that succeeds when it is off), env, wait (seconds),
+            keep_if (shell command on the machine; if it succeeds somebody uses the machine and it stays on)."

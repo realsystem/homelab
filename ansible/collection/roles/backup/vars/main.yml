@@ -1,0 +1,22 @@
+---
+backup_env:
+  BACKUP_STORE: "{{ backup_store }}"
+  RESTIC_PASSWORD: "{{ backup_password }}"
+  RESTIC_CACHE_DIR: "{{ backup_staging }}/cache"
+  BACKUP_KEEP: "{{ backup_keep }}"
+  BACKUP_FROM: "{{ backup_restore_from }}"
+  BACKUP_COPY: "{{ (backup_copy_ssh if backup_copy else []) | to_json }}"
+# -F /dev/null: the same everywhere. The forced command of the other side decides what runs there
+backup_copy_ssh: >-
+  {{ ['ssh', '-F', '/dev/null', '-i', backup_staging ~ '/copy.key', '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
+      '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8',
+      '-o', 'UserKnownHostsFile=' ~ backup_copy.known_hosts | default('')]
+     + backup_copy.ssh_options | default([])
+     + [backup_copy.user | default(backup_target_user) ~ '@' ~ backup_copy.host | default('')] }}
+backup_program: "{{ role_path }}/files/store.py"
+# This machine's items that were asked for, each with the common settings
+backup_mine: >-
+  {%- set out = [] -%}
+  {%- for i in backup_items | dict2items if i.value and i.value.enabled | default(true) -%}{%- set _ = out.append(i) -%}{%- endfor -%}
+  {{ out }}
+backup_asked: "{{ backup_mine if not backup_only else backup_mine | selectattr('key', 'in', backup_only.split(',')) | list }}"

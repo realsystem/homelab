@@ -7,6 +7,7 @@ It runs the repository's own `./deploy` and then checks the result by itself.
 |---|---|
 | [cluster](roles/cluster/README.md) | the k3s server: host, ZFS, k3s, Flux |
 | [pxe_server](roles/pxe_server/README.md) | a machine that only serves network boot |
+| [backup](roles/backup/README.md) | encrypted backups of settings, from machines, switches and SNMP devices; entry points of its own |
 
 ```sh
 ansible-galaxy collection install "git+https://github.com/realsystem/homelab.git#/ansible/collection/,<commit>"

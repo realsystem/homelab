@@ -1,0 +1,28 @@
+---
+# Unpacks one item into a folder of the controller. Never writes to a machine or a device.
+- name: Restore (on the controller)
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Which item
+      ansible.builtin.assert:
+        that: backup_restore_item | default('') is match('^[^/]+/[^/]+$')
+        fail_msg: "Name one item as MACHINE/ITEM; the status lists them"
+        quiet: true
+
+    - name: Unpack
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ backup_program }}"
+          - get
+          - "{{ backup_restore_item | split('/') | first }}"
+          - "{{ backup_restore_item | split('/') | last }}"
+          - "{{ backup_restore_to }}"
+          - "{{ backup_restore_at or 'latest' }}"
+      environment: "{{ backup_env }}"
+      register: backup_restored
+      changed_when: true
+
+    - name: Result
+      ansible.builtin.debug: {msg: "{{ backup_restored.stdout }}"}
