@@ -44,6 +44,11 @@ backup_items:
 
 Only commands that show something are sent to a switch. A serial port that somebody uses is left alone.
 
+## More than one controller
+
+Two computers may run the backup, each with a store of its own, the same password and the same second copy. A run fetches what the other one saved later.
+Give the controller's own entry a `backup_name` that differs, or their keys would be mixed up.
+
 ## Limits
 
 - The second copy protects against a lost or taken-over controller only as far as its login goes: whoever also has administrator rights on that machine can delete it.

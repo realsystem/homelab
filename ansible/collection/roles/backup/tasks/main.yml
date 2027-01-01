@@ -12,7 +12,7 @@
     backup_results: >-
       {%- set out = [] -%}
       {%- for i in backup_asked -%}
-      {%-   set _ = out.append({'machine': inventory_hostname, 'item': i.key, 'state': backup_state, 'why': backup_why}) -%}
+      {%-   set _ = out.append({'machine': backup_name, 'item': i.key, 'state': backup_state, 'why': backup_why}) -%}
       {%- endfor -%}
       {{ out }}
   vars:

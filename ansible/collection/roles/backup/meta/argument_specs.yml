@@ -19,6 +19,9 @@ argument_specs:
         description:
           - >-
             Opens the store and the second copy. Without it both are unreadable, so keep it on paper too.
+      backup_name:
+        type: str
+        description: The name of this machine in the store; its inventory name by default. Needed for a controller that is not always the same computer.
       backup_only: {type: str, default: "", description: [Comma-separated names of items. Empty means all.]}
       backup_report_only: {type: bool, default: false, description: [Contact no machine, only report what the store holds.]}
       backup_workdir:

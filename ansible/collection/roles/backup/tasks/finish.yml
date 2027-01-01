@@ -43,7 +43,7 @@
           {%-   for name, i in (hostvars[h].backup_items | default({})).items() -%}
           {%-     set _ = items.update({name: {'enabled': i.enabled | default(true), 'max_age_days': i.max_age_days | default(0)} if i else {}}) -%}
           {%-   endfor -%}
-          {%-   set _ = out.append({'machine': h, 'items': items, 'results': hostvars[h].backup_results | default([]),
+          {%-   set _ = out.append({'machine': hostvars[h].backup_name | default(h), 'items': items, 'results': hostvars[h].backup_results | default([]),
                                     'max_age_days': hostvars[h].backup_max_age_days | default(backup_max_age_days)}) -%}
           {%- endfor -%}
           {{ out }}
