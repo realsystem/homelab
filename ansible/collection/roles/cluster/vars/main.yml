@@ -3,7 +3,7 @@
 homelab_deploy_settings: >-
   {{ {'homelab_repo_mode': 'commit'}
      | combine({'homelab_cluster_allow_v4': homelab_deploy_workers_v4} if homelab_deploy_workers_v4 | length > 0 else {})
-     | combine(homelab_deploy_instance)
+     | combine(homelab_deploy_instance, homelab_deploy_instance_secrets)
      | combine({'homelab_firewall_allow': (homelab_deploy_instance.homelab_firewall_allow | default([])) + homelab_deploy_firewall_allow}
                if homelab_deploy_firewall_allow | length > 0 else {}) }}
 # What instance.yml will hold. Rendered through JSON, so that the text is the same every time.

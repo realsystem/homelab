@@ -50,15 +50,25 @@
   failed_when: false
   check_mode: false
 
+- name: Compare the live firewall with its file
+  ansible.builtin.shell: |
+    want=$(unshare -n sh -c 'nft -f /etc/nftables.conf && nft -s list table inet homelab') || exit 2
+    [ "$want" = "$(nft -s list table inet homelab 2>/dev/null)" ]
+  register: homelab_deploy_nft_same
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Assert the firewall drops by default and admits what the settings say
   ansible.builtin.assert:
     that:
       - homelab_deploy_nft.rc == 0
       - homelab_deploy_nft.stdout is search('hook input .*policy drop')
       - homelab_deploy_nft_missing | length == 0
+      - homelab_deploy_nft_same.rc == 0
     fail_msg: >-
-      The host firewall (nft list table inet homelab) is not active, does not drop by default, or lacks:
-      {{ homelab_deploy_nft_missing | join('; ') | default('nothing', true) }}. See /etc/nftables.conf.
+      The host firewall (nft list table inet homelab) is not active, does not drop by default, differs from /etc/nftables.conf, or lacks:
+      {{ homelab_deploy_nft_missing | join('; ') | default('nothing', true) }}. A deploy loads the file again.
   vars:
     homelab_deploy_nft_missing: >-
       {%- set out = [] -%}

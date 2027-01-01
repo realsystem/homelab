@@ -8,6 +8,7 @@
     mode: "0644"
     validate: nft -c -f %s
   notify: Apply nftables rules
+  register: network_firewall_file
 
 - name: Enable the firewall at boot
   ansible.builtin.systemd:
@@ -17,3 +18,19 @@
 
 - name: Flush handlers so the firewall is active before anything is exposed
   ansible.builtin.meta: flush_handlers
+
+# The service only says that the rules were loaded once. The file, loaded into an empty network namespace, says what must be live now.
+- name: Compare the live rules with the file
+  ansible.builtin.shell: |
+    want=$(unshare -n sh -c 'nft -f /etc/nftables.conf && nft -s list table inet homelab') || exit 2
+    [ "$want" = "$(nft -s list table inet homelab 2>/dev/null)" ]
+  register: network_firewall_live
+  changed_when: false
+  failed_when: network_firewall_live.rc not in [0, 1]
+  check_mode: false
+  when: not ansible_check_mode or network_firewall_file is not changed
+
+- name: Load the rules again, they were lost or changed by hand
+  ansible.builtin.command: nft -f /etc/nftables.conf
+  changed_when: true
+  when: network_firewall_live.rc | default(0) == 1

@@ -16,6 +16,13 @@
       homelab_deploy_version must be a full commit SHA (40 characters), or a branch with homelab_deploy_allow_unpinned.
       The repository must have an https URL, because Flux reads it too. homelab_deploy_checkout_dir must be an absolute path.
 
+- name: Check that no secret is among the settings that may be shown
+  ansible.builtin.assert:
+    that: "['homelab_offsite_password', 'homelab_registry_configs'] | intersect(homelab_deploy_instance.keys()) | length == 0"
+    fail_msg: >-
+      homelab_offsite_password and homelab_registry_configs are secrets. Move them from homelab_deploy_instance to
+      homelab_deploy_instance_secrets.
+
 - name: Check the names and modes in the instance settings
   ansible.builtin.assert:
     that:

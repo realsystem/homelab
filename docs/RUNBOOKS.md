@@ -60,7 +60,7 @@ The collection in [`ansible/collection`](../ansible/collection/README.md) runs `
 `ansible/examples/`.
 
 **Take over a server that was deployed by hand.**
-1. Put everything from its `/etc/homelab/instance.yml` into `homelab_deploy_instance`. Leave out `homelab_repo_ref`, and
+1. Put everything from its `/etc/homelab/instance.yml` into `homelab_deploy_instance`, and `homelab_offsite_password` and `homelab_registry_configs` into `homelab_deploy_instance_secrets`. Leave out `homelab_repo_ref`, and
    `homelab_repo_mode` unless it is `signed-tag`. List the workers in `homelab_deploy_workers_v4`.
 2. Run with `--check --diff`. It names settings and workers you forgot, and the settings that will change.
 3. Run it. The age key on the server stays as it is. The new checkout is `/opt/realsystem/homelab`, and the timers use it
