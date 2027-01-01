@@ -17,7 +17,8 @@ not the k3s server. The only thing it runs is `./deploy pxe-server`. It refuses 
 | Variable | Default | Meaning |
 |---|---|---|
 | `homelab_deploy_version` | required | Full commit SHA on `main` |
-| `homelab_deploy_instance` | required | Content of `/etc/homelab/instance.yml`, the variables of [CONFIG](../../../../docs/CONFIG.md). May hold secrets |
+| `homelab_deploy_instance` | required | Content of `/etc/homelab/instance.yml`, the variables of [CONFIG](../../../../docs/CONFIG.md). without the secret ones |
+| `homelab_deploy_instance_secrets` | `{}` | The secret ones: `homelab_offsite_password`, `homelab_registry_configs`. Never shown |
 | `homelab_deploy_allow_unpinned` | `false` | Accept a branch name as the version; it is resolved to a commit at each run |
 | `homelab_deploy_repo_url` | this repository | https URL, public: Flux reads it too |
 | `homelab_deploy_checkout_dir` | `/opt/realsystem/homelab` | Root-owned checkout. Local changes in it stop the run |

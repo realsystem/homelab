@@ -13,10 +13,16 @@ argument_specs:
       homelab_deploy_instance:
         type: dict
         required: true
+        description:
+          - Content of /etc/homelab/instance.yml, the variables of docs/CONFIG.md, without the secret ones.
+          - The whole file is written from it; settings that are missing here are removed.
+      homelab_deploy_instance_secrets:
+        type: dict
+        default: {}
         no_log: true
         description:
-          - Content of /etc/homelab/instance.yml, the variables of docs/CONFIG.md. May hold secrets.
-          - The whole file is written from it; settings that are missing here are removed.
+          - More content for the same file, never shown. homelab_offsite_password and homelab_registry_configs belong here.
+          - On its own because Ansible hides each value of a secret option everywhere in its output, also a plain 1 or none.
       homelab_deploy_allow_unpinned:
         type: bool
         default: false

@@ -8,3 +8,4 @@ homelab_deploy_allow_removals: false
 homelab_deploy_timeout: 5400
 homelab_deploy_verify_timeout: 600
 homelab_deploy_verify_client: localhost
+homelab_deploy_instance_secrets: {}

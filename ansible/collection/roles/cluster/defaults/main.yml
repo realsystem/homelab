@@ -12,3 +12,4 @@ homelab_deploy_allow_first_install: false
 homelab_deploy_age_key_file: ""
 homelab_deploy_workers_v4: []
 homelab_deploy_firewall_allow: []
+homelab_deploy_instance_secrets: {}
