@@ -14,8 +14,8 @@
     {
       "customType": "regex",
       "managerFilePatterns": ["/^ansible/inventory/group_vars/all/homelab\\.yml$/"],
-      "matchStrings": ["homelab_flux_version: (?<currentValue>v\\S+)"],
-      "datasourceTemplate": "github-releases",
+      "matchStrings": ["homelab_flux_version: (?<currentValue>v\\S+)\\nhomelab_flux_sha256: (?<currentDigest>[a-f0-9]{64})"],
+      "datasourceTemplate": "github-release-attachments",
       "depNameTemplate": "fluxcd/flux2"
     }
   ]

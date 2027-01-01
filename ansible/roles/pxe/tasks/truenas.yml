@@ -19,6 +19,9 @@
     mode: "0644"
     timeout: 60
   register: pxe_truenas_iso
+  until: pxe_truenas_iso is succeeded
+  retries: 3
+  delay: 10
 
 - name: Take the TrueNAS installer kernel and initrd out of the ISO
   community.general.iso_extract:

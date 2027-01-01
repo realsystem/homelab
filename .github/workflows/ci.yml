@@ -116,6 +116,8 @@ jobs:
       - uses: fluxcd/flux2/action@efb8df68d7ecc2ad693d86f8472d27f6b65236ac  # v2.10.2
         with:
           version: 2.10.1
+      - name: The checksum of Flux belongs to its version
+        run: tests/flux-checksum.sh
       - name: Render every cluster and platform directory, substitute sample values, validate
         env:
           HOMELAB_POOL_FAST: fast
