@@ -187,3 +187,37 @@ def test_retention(s):
     s.run("prune", BACKUP_KEEP="--keep-last 2")
     r = subprocess.run(["restic", "-r", str(s.first), "snapshots", "--json"], env=s.env, capture_output=True, text=True, check=True)
     assert sorted(x["tags"][0] for x in json.loads(r.stdout)) == ["apps", "system", "system"]
+
+
+def test_two_computers_share_the_second_copy(s, tmp_path):
+    """One has saved everything; the other starts from nothing, and some machines are off by then."""
+    s.put("one")
+    s.put("old", "nas")
+    s.run("copy")
+    other = {"BACKUP_STORE": str(tmp_path / "other"), "RESTIC_CACHE_DIR": str(tmp_path / "cache2")}
+    (tmp_path / "other").mkdir()
+    chunks = lambda store: json.loads(subprocess.run(["restic", "-r", store, "cat", "config"], env=s.env, capture_output=True, text=True, check=True).stdout)["chunker_polynomial"]  # noqa: E731
+    s.run("ready", **other)
+    assert chunks(str(tmp_path / "other")) == chunks(str(s.first))
+    s.run("put", "cam", "system", *s.tar("two"), **other)
+    assert "complete, 2 items" in s.run("copy", **other)          # nas came from the first computer
+    for _ in range(2):                                            # and back; a second time brings nothing new
+        s.run("copy")
+        s.run("copy", **other)
+    count = len(json.loads(subprocess.run(["restic", "-r", str(s.second), "snapshots", "--json"], env=s.env, capture_output=True, text=True, check=True).stdout))
+    assert count == 3
+    assert {r["second_copy"] for r in s.status([("cam", "system", 2), ("nas", "system", 2)])["rows"]} == {True}
+    s.run("get", "cam", "system", tmp_path / "out")
+    assert (tmp_path / "out/etc/app.conf").read_text() == "two"
+
+
+def test_restore_takes_the_newest_of_both(s, tmp_path):
+    s.put("one")
+    s.run("copy")
+    (tmp_path / "other").mkdir()
+    other = {"BACKUP_STORE": str(tmp_path / "other"), "RESTIC_CACHE_DIR": str(tmp_path / "cache2")}
+    s.run("ready", **other)
+    s.run("put", "cam", "system", *s.tar("two"), **other)
+    s.run("copy", **other)
+    assert "from the second copy" in s.run("get", "cam", "system", tmp_path / "out")
+    assert (tmp_path / "out/etc/app.conf").read_text() == "two"

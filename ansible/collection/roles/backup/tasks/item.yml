@@ -40,7 +40,7 @@
           - "{{ ansible_playbook_python }}"
           - "{{ backup_program }}"
           - put
-          - "{{ inventory_hostname }}"
+          - "{{ backup_name }}"
           - "{{ backup_item.key }}"
           - "{{ backup_here }}"
           - "{{ backup_answer.sha256 }}"
@@ -52,11 +52,11 @@
 
     - name: Note the result
       ansible.builtin.set_fact:
-        backup_results: "{{ backup_results | default([]) + [{'machine': inventory_hostname, 'item': backup_item.key, 'state': 'saved'}] }}"
+        backup_results: "{{ backup_results | default([]) + [{'machine': backup_name, 'item': backup_item.key, 'state': 'saved'}] }}"
   rescue:
     - name: Note the failure
       ansible.builtin.set_fact:
-        backup_results: "{{ backup_results | default([]) + [{'machine': inventory_hostname, 'item': backup_item.key, 'state': 'failed', 'why': backup_why}] }}"
+        backup_results: "{{ backup_results | default([]) + [{'machine': backup_name, 'item': backup_item.key, 'state': 'failed', 'why': backup_why}] }}"
       vars:
         backup_said: "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg | default('unknown', true) }}"
         backup_why: "{{ backup_answer.error | default(backup_said, true) | string | trim | truncate(300, true, '...') }}"

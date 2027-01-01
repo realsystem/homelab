@@ -1,6 +1,7 @@
 ---
 # Descriptions: meta/argument_specs.yml. What to copy is in backup_items; the store is on the controller.
 backup_items: {}
+backup_name: "{{ inventory_hostname }}"
 backup_only: ""
 backup_report_only: false
 backup_restore_from: ""

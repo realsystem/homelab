@@ -37,6 +37,10 @@ def second():
     return ["-r", "rclone:copy", "-o", "rclone.program=" + shlex.join(COPY), "-o", "rclone.args=backup"]
 
 
+def from_second():
+    return [x for x in second() if x != "-r"]
+
+
 def restic(repo, *args, check=True, **more):
     r = subprocess.run(["restic", *repo, *args], capture_output=True, text=True, **more)
     if check and r.returncode:
@@ -58,11 +62,14 @@ def make(repo, what, like=()):
         raise SystemExit(f"{what}: {r.stderr.strip()[-400:]}")
     if repo == first() and os.path.isdir(STORE) and os.listdir(STORE):
         raise SystemExit(f"{what}: the folder is not empty, and is not a store. Nothing was changed")
-    restic(repo, "init", *like)
+    restic(repo, "init", *like, env={**os.environ, "RESTIC_FROM_PASSWORD": os.environ["RESTIC_PASSWORD"]})
 
 
 def ready():
-    make(first(), "the store")
+    like = []
+    if COPY and os.path.isdir(STORE) and not os.listdir(STORE) and restic(second(), "cat", "config", "--no-lock", check=False).returncode == 0:
+        like = ["--copy-chunker-params", "--from-repo", *from_second()]   # another computer was here first: what both have is stored once
+    make(first(), "the store", like)
 
 
 def put(machine, item, path, sha):
@@ -108,6 +115,11 @@ def copy():
             raise SystemExit(f"the second copy cannot be used: {r.stderr.strip()[-300:]} {r2.stderr.strip()[-300:]}")
     restic(second(), "copy", *source, *WAIT, env=env)
     here, there = newest(first()), newest(second())
+    # Another computer saves into the same second copy. Its newest backups are fetched, or this one would call them too old
+    newer = [s["id"] for k, s in there.items() if k not in here or moment(s["time"]) > moment(here[k]["time"])]
+    if newer:
+        restic(first(), "copy", "--from-repo", *from_second(), *newer, *WAIT, env=env)
+        here = newest(first())
     missing = [f"{h}/{t}" for (h, t), s in here.items() if (h, t) not in there or there[h, t]["tree"] != s["tree"]]
     if missing:
         raise SystemExit(f"the second copy lacks: {', '.join(sorted(missing))}")
@@ -115,7 +127,7 @@ def copy():
 
 
 def moment(text):
-    return datetime.datetime.fromisoformat(text[:19] + text[19:].lstrip("0123456789.").replace("Z", "+00:00"))
+    return datetime.datetime.fromisoformat(text)
 
 
 def status():
@@ -155,7 +167,7 @@ def status():
     troubles += [f"no such item: {', '.join(unknown)}"] if unknown else []
     troubles += ["nothing is listed to be saved"] if not rows else []
     gone = sorted(f"{h}/{i}" for h, i in have if (h, i) not in listed) if asked.get("everything") else []
-    lines += troubles + ([f"in the store, but no longer listed: {', '.join(gone)}"] if gone else [])
+    lines += troubles + ([f"in the store, but not listed here: {', '.join(gone)}"] if gone else [])
     message = [f"{r['machine']}/{r['item']}: {r['state']}{', ' + r['why'] if r['why'] else ''}"[:200] for r in bad]
     message += [f"{len(behind)} newest backups are not in the second copy"] if behind and not trouble else []
     print(json.dumps({"ok": not (bad or behind or troubles), "rows": rows, "lines": lines, "message": "\n".join(message + troubles)[:1500], "gone": gone,
@@ -206,16 +218,19 @@ def get(machine, item, folder, snapshot="latest"):
         raise SystemExit(f"{folder} is not empty: nothing was unpacked")
     errors = []
     places = ([("store", first())] if os.environ.get("BACKUP_FROM") != "copy" else []) + ([("second copy", second())] if COPY else [])
+    choices = []
     for name, repo in places:
         try:
             found = [s for s in snapshots(repo, "--host", machine, "--tag", item) if snapshot == "latest" or s["id"].startswith(snapshot)]
         except SystemExit as e:
             errors.append(f"{name}: {e}")
             continue
-        if not found:
+        if found:
+            choices.append((name, repo, max(found, key=lambda x: moment(x["time"]))))
+        else:
             errors.append(f"{name}: has no {machine}/{item}" + ("" if snapshot == "latest" else f" {snapshot}"))
-            continue
-        s = max(found, key=lambda x: moment(x["time"]))
+    # The second copy only if its backup is newer: another computer made it
+    for name, repo, s in sorted(choices, key=lambda c: moment(c[2]["time"]), reverse=True):
         kept = os.path.join(folder, f"{item}.tar")  # as it was saved: it keeps the owners, also where a folder cannot (Docker on a Mac)
         why = ""
         try:
