@@ -1,0 +1,29 @@
+---
+# A machine that keeps the second copy. The key that fills it can add, and can neither delete nor change, nor do anything else on the machine.
+- name: Programs
+  ansible.builtin.apt: {name: [rclone, restic], state: present, update_cache: true, cache_valid_time: 3600, install_recommends: false}
+
+- name: Account without a password
+  ansible.builtin.user:
+    name: "{{ backup_target_user }}"
+    system: true
+    home: "/var/lib/{{ backup_target_user }}"
+    shell: /bin/sh
+    password: "*"
+
+- name: Folder
+  ansible.builtin.file: {path: "{{ backup_target_dir }}", state: directory, owner: "{{ backup_target_user }}", group: root, mode: "0700"}
+
+- name: Key folder, which the account itself cannot change
+  ansible.builtin.file: {path: "/var/lib/{{ backup_target_user }}/.ssh", state: directory, owner: root, group: "{{ backup_target_user }}", mode: "0750"}
+
+- name: What the keys may do
+  ansible.builtin.copy:
+    dest: "/var/lib/{{ backup_target_user }}/.ssh/authorized_keys"
+    content: |
+      {% for key in backup_target_keys %}
+      restrict,command="rclone serve restic --stdio --append-only --config /dev/null {{ backup_target_dir }}" {{ key }}
+      {% endfor %}
+    owner: root
+    group: "{{ backup_target_user }}"
+    mode: "0640"

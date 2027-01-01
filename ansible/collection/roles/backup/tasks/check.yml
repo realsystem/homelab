@@ -1,0 +1,13 @@
+---
+- name: Check (on the controller)
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Read everything back, in the store and in the second copy
+      ansible.builtin.command: {argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", check]}
+      environment: "{{ backup_env }}"
+      register: backup_checked
+      changed_when: false
+
+    - name: Result
+      ansible.builtin.debug: {msg: "{{ backup_checked.stdout_lines }}"}

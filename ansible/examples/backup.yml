@@ -1,0 +1,26 @@
+---
+# A complete backup run. Needs restic on the controller, and backup_password (encrypted, not here).
+- name: The store
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Open it
+      ansible.builtin.include_role: {name: realsystem.homelab.backup, tasks_from: store}
+      run_once: true
+
+- name: Collect
+  hosts: all
+  gather_facts: false
+  ignore_unreachable: true   # a machine that goes away must stay in the report
+  any_errors_fatal: false
+  tasks:
+    - name: Collect
+      ansible.builtin.include_role: {name: realsystem.homelab.backup}
+
+- name: Second copy and report
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Report
+      ansible.builtin.include_role: {name: realsystem.homelab.backup, tasks_from: finish}
+      run_once: true

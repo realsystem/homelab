@@ -1,0 +1,30 @@
+---
+# Once, on the controller, before anything is collected.
+- name: Open the store (on the controller)
+  delegate_to: localhost
+  become: false
+  block:
+    - name: A password and a place for the store
+      ansible.builtin.assert:
+        that:
+          - backup_password | default('') | length >= 16
+          - backup_store is directory
+          - backup_staging is directory
+        fail_msg: "backup_password is missing or shorter than 16 characters, or {{ backup_store }} or {{ backup_staging }} is not there"
+        quiet: true
+
+    - name: The key for the second copy
+      ansible.builtin.copy:
+        content: "{{ backup_copy.private_key | trim }}\n"
+        dest: "{{ backup_staging }}/copy.key"
+        mode: "0600"
+      no_log: true
+      changed_when: false
+      check_mode: false
+      when: backup_copy | length > 0
+
+    - name: The store
+      ansible.builtin.command: {argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", ready]}
+      environment: "{{ backup_env }}"
+      changed_when: false
+      check_mode: false

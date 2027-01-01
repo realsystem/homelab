@@ -1,0 +1,39 @@
+---
+# Switches off again what wake.yml switched on, in the opposite order, and only if nobody uses it by now.
+- name: Is somebody using it?
+  ansible.builtin.shell: "{{ backup_power.keep_if | default('false') }}"  # noqa: command-instead-of-shell
+  become: true
+  register: backup_keep_on
+  changed_when: false
+  failed_when: false
+  when: backup_woken | default(false)
+
+- name: Shut down
+  ansible.builtin.command: systemd-run --on-active=3 --quiet systemctl poweroff
+  become: true
+  changed_when: true
+  failed_when: false
+  when:
+    - backup_woken | default(false)
+    - backup_keep_on.rc | default(0) != 0
+
+- name: Wait until it is off
+  ansible.builtin.command: {argv: "{{ backup_power.off_check }}"}
+  environment: "{{ backup_power.env | default({}) }}"
+  delegate_to: localhost
+  become: false
+  register: backup_off
+  until: backup_off.rc == 0
+  retries: 40
+  delay: 3
+  changed_when: false
+  failed_when: false
+  when:
+    - backup_woken | default(false)
+    - backup_keep_on.rc | default(0) != 0
+    - backup_power.off_check is defined
+
+- name: Still on
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} was switched on for the backup and is STILL ON{{ ': somebody uses it' if backup_keep_on.rc | default(1) == 0 else '' }}"
+  when: backup_woken | default(false) and (backup_keep_on.rc | default(1) == 0 or backup_off.rc | default(0) != 0)
