@@ -63,9 +63,13 @@
   ansible.builtin.get_url:
     url: "{{ gitops_flux_install_url }}"
     dest: "{{ gitops_flux_manifest }}"
-    force: false
+    checksum: "sha256:{{ homelab_flux_sha256 }}"  # also: a file that is already right needs no internet
     timeout: 60
     mode: "0644"
+  register: gitops_flux_download
+  until: gitops_flux_download is succeeded
+  retries: 3
+  delay: 10
 
 - name: Install the Flux controllers
   kubernetes.core.k8s:

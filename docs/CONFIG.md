@@ -223,6 +223,7 @@ Pass them with `sudo VAR=value ./deploy`. They are stored root-only under
 |---|---|---|
 | `k3s_version` | pinned | k3s release |
 | `homelab_flux_version` | pinned | Flux release |
+| `homelab_flux_sha256` | pinned | SHA-256 of that release's `install.yaml`; change both together |
 | `homelab_repo_url` / `homelab_repo_ref` | from this checkout | Repository and branch Flux follows (https, public) |
 | `homelab_cluster_path` | `clusters/home` (host_vars) | Directory Flux applies |
 

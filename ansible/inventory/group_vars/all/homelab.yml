@@ -232,6 +232,7 @@ homelab_pxe_only_marker: "{{ homelab_state_dir }}/pxe-server-only"
 k3s_version: v1.36.7+k3s1               # name required by the k3s-io collection
 homelab_kubeconfig: /etc/rancher/k3s/k3s.yaml
 homelab_flux_version: v2.10.1
+homelab_flux_sha256: 4db2fb9ce179622327d3a9a36a765bbfc0329fd50690e8d37da7dd0918b09392  # of its install.yaml
 homelab_repo_url: ""                    # empty = derive from this checkout's git remote
 homelab_repo_ref: ""                    # empty = derive from this checkout's current branch
 homelab_cluster_path: ""                # required: set in host_vars, e.g. clusters/<name>
