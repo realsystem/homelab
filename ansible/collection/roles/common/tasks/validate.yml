@@ -19,7 +19,9 @@
 - name: Check that no secret is among the settings that may be shown
   ansible.builtin.assert:
     that: "['homelab_offsite_password', 'homelab_registry_configs'] | intersect(homelab_deploy_instance.keys()) | length == 0"
-    fail_msg: homelab_offsite_password and homelab_registry_configs are secrets. Move them from homelab_deploy_instance to homelab_deploy_instance_secrets.
+    fail_msg: >-
+      homelab_offsite_password and homelab_registry_configs are secrets. Move them from homelab_deploy_instance to
+      homelab_deploy_instance_secrets.
 
 - name: Check the names and modes in the instance settings
   ansible.builtin.assert:
