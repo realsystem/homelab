@@ -42,7 +42,8 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 ## Gotchas
 - Vendored collections: after bumping `ansible/requirements.yml`, refresh with
   `ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections --force`
-  (needs Galaxy access). CI fails until versions match.
+  (needs Galaxy access), then `find ansible/collections -name '*.lock' -delete`: their developers' lock files are never
+  used here and only raise security alerts. CI fails until both are done.
 - HelmRelease drift detection is `warn`, not `enabled`: some charts patch their own webhooks at runtime.
 - In the lab the layers read an OCIRepository; on the host, a GitRepository (or signed tags).
 - Merges in this repo need the owner's explicit OK each time.

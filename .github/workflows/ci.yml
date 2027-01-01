@@ -48,6 +48,9 @@ jobs:
             [ -z "$changed" ] || { echo "$fq: executable content differs from its manifest:"; echo "$changed"; exit 1; }
             echo "$fq $have ok"
           done
+          # Their developers' lock files are never installed here; the security alerts about them would hide real ones.
+          locks=$(git ls-files 'ansible/collections/*.lock')
+          [ -z "$locks" ] || { echo "Delete these (CLAUDE.md): $locks"; exit 1; }
       - name: yamllint
         run: yamllint .
       - name: ansible-lint
