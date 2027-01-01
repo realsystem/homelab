@@ -186,7 +186,8 @@ def test_a_deploy_is_running(tmp_path, src):
 # --- switches and SNMP
 
 DELL = {"enter": ["enable"], "commands": {"running-config.txt": "show running-config", "version.txt": "show version"}, "leave": ["disable"]}
-HP = {"host": "127.0.0.1", "port": 2323, "password": "made-up-switch-password", "enter": ["no page"], "commands": {"running-config.txt": "show running-config"}}
+SWITCH_LOGIN, WRONG_LOGIN = "made-up-switch-password", "wrong-password"   # of fake_devices.py
+HP = {"host": "127.0.0.1", "port": 2323, "password": SWITCH_LOGIN, "enter": ["no page"], "commands": {"running-config.txt": "show running-config"}}
 
 
 @pytest.fixture
@@ -238,8 +239,8 @@ def test_somebody_is_at_the_console(devices):
 
 @pytest.mark.xdist_group("devices")
 def test_switch_refusals(devices):
-    a = collect(devices, cli={**HP, "password": "wrong-password"})
-    assert not a["ok"] and "wrong-password" not in json.dumps(a)
+    a = collect(devices, cli={**HP, "password": WRONG_LOGIN})
+    assert not a["ok"] and WRONG_LOGIN not in json.dumps(a)
     a = collect(devices, cli={k: v for k, v in HP.items() if k != "password"})
     assert not a["ok"] and "asks for a login" in a["error"]
     a = collect(devices, cli={**HP, "commands": {"x": "show nothing"}})
