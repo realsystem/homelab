@@ -111,6 +111,10 @@ in_c 'nft list table inet homelab | grep -q 192.0.2.11' || fail "the worker is s
 echo "ok   firewall entries come and go, the worker stays"
 in_c 'nft delete table inet homelab'
 play "$(SECRET=made-up-secret-2 vars "$one")";   good "repair"; ran "a missing firewall is repaired" "check site "
+in_c 'nft list table inet homelab | grep -q 192.0.2.11' || fail "the firewall did not come back"
+in_c 'nft insert rule inet homelab input tcp dport 9999 accept'
+play "$(SECRET=made-up-secret-2 vars "$one")";   good "a hole"; ran "a rule added by hand is noticed" "check site "
+in_c '! nft list table inet homelab | grep -q 9999' || fail "the hole is still there"
 
 now() { SECRET=made-up-secret-2 vars "$@"; }
 play "$(now "$one" '"homelab_deploy_workers_v4":[]' | sed 's/"homelab_deploy_workers_v4":\["192.0.2.11"\],//')"; refused "a worker is not shut out by mistake" "lack them: 192.0.2.11"
