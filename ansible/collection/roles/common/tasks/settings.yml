@@ -1,0 +1,52 @@
+---
+- name: Report which settings change (names only)
+  ansible.builtin.debug:
+    msg:
+      - "Added: {{ homelab_deploy_settings.keys() | difference(homelab_deploy_old.keys()) | sort | join(', ') | default('none', true) }}"
+      - "Changed: {{ homelab_deploy_common | reject('in', homelab_deploy_same) | sort | join(', ') | default('none', true) }}"
+      - "Removed: {{ homelab_deploy_old.keys() | difference(homelab_deploy_settings.keys()) | sort | join(', ') | default('none', true) }}"
+  vars:
+    homelab_deploy_old: "{{ homelab_deploy_instance_raw.content | default('') | b64decode | from_yaml or {} }}"
+    homelab_deploy_common: "{{ homelab_deploy_settings.keys() | intersect(homelab_deploy_old.keys()) }}"
+    homelab_deploy_same: >-
+      {%- set out = [] -%}
+      {%- for k in homelab_deploy_common if homelab_deploy_settings[k] | to_json(sort_keys=true) == homelab_deploy_old[k] | to_json(sort_keys=true) -%}
+        {%- set _ = out.append(k) -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Keep the settings that are there now, in case this run has to go back
+  ansible.builtin.copy:
+    src: /etc/homelab/instance.yml
+    dest: /etc/homelab/instance.yml.previous
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+  changed_when: false
+  diff: false
+  no_log: true
+  when: homelab_deploy_files.results[0].stat.exists and not ansible_check_mode
+
+- name: Write the instance settings
+  ansible.builtin.copy:
+    content: "{{ homelab_deploy_content }}"
+    dest: /etc/homelab/instance.yml
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+  register: homelab_deploy_written
+
+# On its own, because an expression that makes a random value makes a new one each time it is read.
+- name: Choose the salt of the fingerprint
+  ansible.builtin.set_fact:
+    homelab_deploy_salt: >-
+      {{ homelab_deploy_state.salt
+         | default(lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits'])) }}
+
+- name: Compute the fingerprint of the settings
+  ansible.builtin.set_fact:
+    homelab_deploy_sha256: "{{ (homelab_deploy_salt ~ homelab_deploy_content) | hash('sha256') }}"
+  no_log: true

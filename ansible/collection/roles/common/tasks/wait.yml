@@ -1,0 +1,12 @@
+---
+# The deploy runs as a transient systemd unit, so it survives a lost connection or a stopped controller.
+- name: Wait until no deploy is running
+  ansible.builtin.command:  # noqa: command-instead-of-module (read-only query)
+    argv: [systemctl, show, homelab-deploy.service, "--property=ActiveState,SubState,Result,ExecMainStatus"]
+  register: homelab_deploy_unit
+  until: "'SubState=running' not in homelab_deploy_unit.stdout_lines and 'SubState=start' not in homelab_deploy_unit.stdout_lines"
+  retries: "{{ (homelab_deploy_timeout | int // 15) + 4 }}"
+  delay: 15
+  changed_when: false
+  vars:
+    ansible_ssh_retries: 8  # the deploy reloads the firewall and the network

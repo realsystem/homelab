@@ -1,0 +1,22 @@
+#!/bin/bash
+# Stand-in for ./deploy: records the call and leaves the marks of a deploy. The firewall comes from the real template.
+set -eu
+cd "$(dirname "$0")"
+echo "$1" >> /run/stub/calls
+[ ! -e "/run/stub/fail-$1" ] || { printf 'TASK [stub : Break] ***\nfatal: [home]: FAILED! =>\n    msg: broken on purpose\n'; exit 2; }
+case "$1" in
+  check | pxe-server) exit 0 ;;
+  upgrade) sed -n 's/^k3s_version: *\([^ ]*\).*/\1/p' ansible/inventory/group_vars/all/homelab.yml > /run/stub/k3s-version ;;
+esac
+mkdir -p /run/stub/pools /var/lib/homelab
+[ -e /run/stub/k3s-version ] || echo v1.0.0+k3s1 > /run/stub/k3s-version
+for p in fast bulk; do [ -e "/run/stub/pools/$p" ] || echo ONLINE > "/run/stub/pools/$p"; done
+install -m 0755 /src/tests/collection/stub/k3s /usr/local/bin/k3s
+printf '[Service]\nExecStart=/bin/sleep infinity\n' > /etc/systemd/system/k3s.service
+systemctl daemon-reload; systemctl start k3s
+git rev-parse HEAD > /run/stub/flux-commit
+printf '{"commit": "%s"}\n' "$(git rev-parse --short=12 HEAD)" > /var/lib/homelab/deployed.json
+ansible localhost -c local -m ansible.builtin.template -e @ansible/inventory/group_vars/all/homelab.yml \
+  -e @ansible/roles/network/defaults/main.yml -e @/etc/homelab/instance.yml \
+  -a "src=$PWD/ansible/roles/network/templates/nftables.conf.j2 dest=/etc/nftables.conf validate='nft -c -f %s'"
+systemctl enable nftables; systemctl restart nftables

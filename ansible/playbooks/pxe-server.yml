@@ -11,6 +11,30 @@
         name: preflight
         tasks_from: pxe
 
+    # From here on this machine refuses ./deploy site (ADR 0039). Not on a k3s server, which may serve network boot too.
+    - name: Check whether k3s runs here
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+      register: pxe_server_k3s
+
+    - name: Create the state directory
+      ansible.builtin.file:
+        path: "{{ homelab_state_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Mark this machine as a network boot server and nothing else
+      ansible.builtin.copy:
+        dest: "{{ homelab_pxe_only_marker }}"
+        content: |
+          This machine is only a network boot server: ./deploy site refuses to run here.
+        owner: root
+        group: root
+        mode: "0644"
+      when: not pxe_server_k3s.stat.exists
+
     - name: Network boot
       ansible.builtin.include_role:
         name: pxe

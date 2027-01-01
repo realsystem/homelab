@@ -1,0 +1,14 @@
+---
+namespace: realsystem
+name: homelab
+version: 0.1.0
+readme: README.md
+authors: [realsystem]
+description: Deploys the homelab repository (k3s, Flux, ZFS) or its network boot server to a machine over SSH
+license: [Apache-2.0]
+tags: [linux, infrastructure, k3s, gitops, homelab]
+repository: https://github.com/realsystem/homelab
+documentation: https://github.com/realsystem/homelab/tree/main/ansible/collection
+homepage: https://github.com/realsystem/homelab
+issues: https://github.com/realsystem/homelab/issues
+build_ignore: ["*.tar.gz", .ansible]

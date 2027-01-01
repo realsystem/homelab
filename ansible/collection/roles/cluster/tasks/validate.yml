@@ -1,0 +1,169 @@
+---
+# Read-only, needs no checkout. Runs first in main.yml, or alone with tasks_from: validate.
+# First of all: is this the right kind of machine?
+- name: Look at what is installed
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/k3s
+    - /var/lib/rancher/k3s/server
+    - /var/lib/homelab/deployed.json
+    - /var/lib/realsystem/homelab.json
+    - /etc/homelab/pxe-server-only
+    - /etc/systemd/system/homelab-pxe.service
+    - /etc/homelab/age.key
+  register: homelab_deploy_found
+
+- name: Conclude what this machine is
+  ansible.builtin.set_fact:
+    homelab_deploy_installed: "{{ homelab_deploy_found.results[:4] | selectattr('stat.exists') | length > 0 }}"
+    homelab_deploy_has_k3s: "{{ homelab_deploy_found.results[0].stat.exists }}"
+    homelab_deploy_pxe_only: >-
+      {{ homelab_deploy_found.results[4].stat.exists
+         or (homelab_deploy_found.results[5].stat.exists and not homelab_deploy_found.results[0].stat.exists) }}
+    homelab_deploy_has_key: "{{ homelab_deploy_found.results[6].stat.exists }}"
+
+- name: Refuse a machine that is only a network boot server
+  ansible.builtin.assert:
+    that: not homelab_deploy_pxe_only
+    fail_msg: >-
+      This machine is a network boot server (it has /etc/homelab/pxe-server-only or homelab-pxe.service, and no k3s).
+      It must get the role realsystem.homelab.pxe_server, never cluster. Nothing was changed.
+
+- name: Check input, machine and earlier settings
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: validate
+
+- name: Check that the LAN gateway address is in the pool
+  ansible.builtin.assert:
+    that: homelab_deploy_lan[1] <= homelab_deploy_lan[0] <= homelab_deploy_lan[2]
+    fail_msg: >-
+      homelab_deploy_instance: homelab_lan_gateway_ip ({{ homelab_deploy_settings.homelab_lan_gateway_ip | default('') }}) must be an
+      address from homelab_lan_pool ({{ homelab_deploy_settings.homelab_lan_pool }}). Nothing was changed.
+  vars:
+    # [gateway, first, last] with three digits per part, so that they compare as text
+    homelab_deploy_lan: >-
+      {{ ([homelab_deploy_settings.homelab_lan_gateway_ip | default('')] + homelab_deploy_settings.homelab_lan_pool.split('-') | map('trim'))
+         | map('regex_replace', '([0-9]+)', '00\1') | map('regex_replace', '0*([0-9]{3})(?![0-9])', '\1') }}
+  when:
+    - homelab_deploy_settings.homelab_lan_enabled | default(false) | bool
+    - "'-' in homelab_deploy_settings.homelab_lan_pool | default('')"
+
+- name: Refuse a first installation that was not asked for
+  ansible.builtin.assert:
+    that: homelab_deploy_installed or homelab_deploy_allow_first_install | bool
+    fail_msg: >-
+      There is no k3s server on this machine. Its first installation creates ZFS pools: if this is the right machine
+      and its disks are empty, set homelab_deploy_allow_first_install: true. Nothing was changed.
+
+# ------------------------------------------------------------ pools
+- name: List the imported pools
+  ansible.builtin.command: zpool list -H -o name
+  register: homelab_deploy_imported
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: homelab_deploy_installed
+
+# "./deploy site" makes a pool that is not there. On an installed machine a missing pool is a fault, not an empty disk.
+- name: Refuse an installed machine whose pools are not imported
+  ansible.builtin.assert:
+    that: homelab_deploy_pools | difference(homelab_deploy_imported.stdout_lines | default([])) | length == 0
+    fail_msg: >-
+      This machine is installed, but these pools are not imported:
+      {{ homelab_deploy_pools | difference(homelab_deploy_imported.stdout_lines | default([])) | join(', ') }}.
+      Pools are never created or imported here. Check the disks, then "zpool import" (docs/RUNBOOKS.md). Nothing was changed.
+  when: homelab_deploy_installed
+
+# ------------------------------------------------------------ age key
+- name: Check the key file on the controller
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', homelab_deploy_age_key_file) is search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+\s*$')
+    fail_msg: "{{ homelab_deploy_age_key_file }} is not a classic age secret key file (age-keygen -pq=false)."
+    quiet: true
+  no_log: true
+  when: homelab_deploy_age_key_file | default('', true) | length > 0
+
+- name: Require an age key
+  ansible.builtin.assert:
+    that: homelab_deploy_has_key or homelab_deploy_age_key_file | default('', true) | length > 0
+    fail_msg: >-
+      /etc/homelab/age.key is missing, and homelab_deploy_age_key_file is empty. Never make a new key for a server that
+      has secrets: put its own key back (docs/RUNBOOKS.md). Nothing was changed.
+
+- name: Read the fingerprint of the installed key
+  ansible.builtin.shell:
+    cmd: set -o pipefail; grep -oE '^AGE-SECRET-KEY-1[0-9A-Z]+' /etc/homelab/age.key | head -n 1 | tr -d '\n' | sha256sum | cut -d' ' -f1
+    executable: /bin/bash
+  register: homelab_deploy_key_print
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: homelab_deploy_has_key
+
+- name: Refuse an installed key that cannot be used or that differs
+  ansible.builtin.assert:
+    that:
+      - homelab_deploy_key_print.rc == 0
+      - homelab_deploy_key_file_print | length == 0 or homelab_deploy_key_file_print == homelab_deploy_key_print.stdout
+    fail_msg: >-
+      /etc/homelab/age.key is damaged, or it is another key than homelab_deploy_age_key_file. An installed key is never
+      replaced: find out which one is right. Nothing was changed.
+    quiet: true
+  vars:
+    homelab_deploy_key_file_print: >-
+      {{ (lookup('ansible.builtin.file', homelab_deploy_age_key_file) | regex_search('(?m)^AGE-SECRET-KEY-1[0-9A-Z]+') | hash('sha256'))
+         if homelab_deploy_age_key_file | default('', true) | length > 0 else '' }}
+  when: homelab_deploy_has_key
+
+# ------------------------------------------------------------ workers
+- name: List the addresses of the joined workers
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - get
+      - nodes
+      - --request-timeout=20s
+      - "--selector=!node-role.kubernetes.io/control-plane"
+      - "--output=jsonpath={range .items[*]}{.status.addresses[?(@.type==\"InternalIP\")].address}{\"\\n\"}{end}"
+  register: homelab_deploy_joined
+  changed_when: false
+  failed_when: false  # a server that was just switched on; the earlier settings are checked in any case
+  check_mode: false
+  when: homelab_deploy_has_k3s
+
+# Joined workers, and those the present settings admit: an on-demand worker that is off is not in the cluster (ADR 0036).
+- name: Refuse to shut out a worker
+  ansible.builtin.assert:
+    that: homelab_deploy_shut_out | length == 0 or homelab_deploy_allow_removals | bool
+    fail_msg: >-
+      The firewall admits these worker addresses now, or they are in the cluster, but the new settings lack them:
+      {{ homelab_deploy_shut_out | join(', ') }}. Add them to homelab_deploy_workers_v4, or set
+      homelab_deploy_allow_removals: true. Nothing was changed.
+  vars:
+    homelab_deploy_admitted_now: >-
+      {{ (homelab_deploy_instance_raw.content | default('') | b64decode | from_yaml or {}).homelab_cluster_allow_v4 | default([]) }}
+    homelab_deploy_shut_out: >-
+      {%- set out = [] -%}
+      {%- for have in (homelab_deploy_admitted_now | list + homelab_deploy_joined.stdout_lines | default([]) | list) | select | unique -%}
+        {%- set ns = namespace(ok=false) -%}
+        {%- set h = have.split('/') -%}{%- set hp = (h[1] | default(32)) | int -%}{%- set ho = h[0].split('.') | map('int') | list -%}
+        {%- set hn = ho[0] * 16777216 + ho[1] * 65536 + ho[2] * 256 + ho[3] -%}
+        {%- for want in homelab_deploy_settings.homelab_cluster_allow_v4 | default([]) -%}
+          {%- set w = want.split('/') -%}{%- set wp = (w[1] | default(32)) | int -%}{%- set wo = w[0].split('.') | map('int') | list -%}
+          {%- set wn = wo[0] * 16777216 + wo[1] * 65536 + wo[2] * 256 + wo[3] -%}
+          {%- if wp <= hp and hn // 2 ** (32 - wp) == wn // 2 ** (32 - wp) -%}{%- set ns.ok = true -%}{%- endif -%}
+        {%- endfor -%}
+        {%- if not ns.ok -%}{%- set _ = out.append(have) -%}{%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Check the addresses in the firewall lists
+  ansible.builtin.assert:
+    that: >-
+      (homelab_deploy_settings.homelab_cluster_allow_v4 | default([])
+       + homelab_deploy_settings.homelab_firewall_allow | default([]) | map(attribute='address') | list)
+      | reject('match', '^((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])([.](?!$|/)|(?=$|/))){4}(/([0-9]|[12][0-9]|3[0-2]))?$') | list | length == 0
+    fail_msg: Worker addresses and the addresses in homelab_deploy_firewall_allow must be IPv4 addresses or CIDRs.

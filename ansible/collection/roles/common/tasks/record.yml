@@ -1,0 +1,10 @@
+---
+- name: Record what was deployed and verified
+  ansible.builtin.copy:
+    content: |
+      {{ {'version': homelab_deploy_commit, 'settings_sha256': homelab_deploy_sha256, 'salt': homelab_deploy_salt,
+          'deployed_at': now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ')} | to_nice_json }}
+    dest: /var/lib/realsystem/homelab.json
+    owner: root
+    group: root
+    mode: "0600"

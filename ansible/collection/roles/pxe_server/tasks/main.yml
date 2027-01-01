@@ -1,0 +1,78 @@
+---
+# The only verb this role ever runs is pxe-server.
+- name: Check everything that can be checked before the first change
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Wait for a deploy that is still running
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: wait
+  when: not ansible_check_mode
+
+- name: Read the state of the last deploy
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: state
+
+- name: Prepare, and go back if the new version or settings are refused
+  block:
+    - name: Fetch the pinned version
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: source
+
+    - name: Write the settings
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: settings
+  rescue:
+    - name: Put the earlier version and settings back
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: restore
+      when: not ansible_check_mode and homelab_deploy_commit_before is defined
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg:
+          - "Refused before the deploy, at: {{ ansible_failed_task.name }}. The server still runs what it ran before."
+          - "{{ ansible_failed_result.msg | default('see the output above') }}"
+
+- name: Find reasons to deploy
+  ansible.builtin.include_role:
+    name: realsystem.homelab.common
+    tasks_from: reasons
+
+- name: Check the health of an unchanged server
+  when: homelab_deploy_reasons | length == 0
+  block:
+    - name: Verify the server as it is
+      ansible.builtin.include_tasks: verify.yml
+  rescue:
+    - name: Deploy again because of it
+      ansible.builtin.set_fact:
+        homelab_deploy_reasons: ["the server is not healthy: {{ ansible_failed_task.name }}"]
+
+- name: Report what a real run would do
+  ansible.builtin.debug:
+    msg: "Would run ./deploy pxe-server because: {{ homelab_deploy_reasons | join('; ') }}"
+  changed_when: true
+  when: ansible_check_mode and homelab_deploy_reasons | length > 0
+
+- name: Deploy, verify and record
+  when: homelab_deploy_reasons | length > 0 and not ansible_check_mode
+  block:
+    - name: Deploy the network boot server
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: run
+      vars:
+        homelab_deploy_verb: pxe-server
+
+    - name: Verify the server
+      ansible.builtin.include_tasks: verify.yml
+
+    - name: Record the result
+      ansible.builtin.include_role:
+        name: realsystem.homelab.common
+        tasks_from: record

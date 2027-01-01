@@ -1,0 +1,12 @@
+---
+- name: Find reasons to deploy
+  ansible.builtin.set_fact:
+    homelab_deploy_reasons: >-
+      {{ (['homelab_deploy_force is set'] if homelab_deploy_force | bool else [])
+         + (['k3s is not installed'] if not homelab_deploy_has_k3s | default(true) else [])
+         + (['nothing is recorded as deployed and verified'] if homelab_deploy_state | length == 0 else [])
+         + (['the version changes to ' ~ homelab_deploy_commit]
+            if homelab_deploy_state.version | default(homelab_deploy_commit) != homelab_deploy_commit else [])
+         + (['the settings change']
+            if homelab_deploy_written is changed
+            or homelab_deploy_state.settings_sha256 | default(homelab_deploy_sha256) != homelab_deploy_sha256 else []) }}

@@ -135,6 +135,9 @@ On the server:
 | `./deploy restore-drill` | restore every backup into scratch space and check it (also quarterly) |
 | `lab/lab.sh up \| verify \| down` | the platform in Docker on a laptop (Autonomy lab contract) |
 
+From another computer, with Ansible: the collection in [ansible/collection](ansible/collection/README.md) deploys a pinned
+commit and checks the result.
+
 ## Docs
 
 - [Design](docs/DESIGN.md), [Automation](docs/AUTOMATION.md), [Config reference](docs/CONFIG.md), [Runbooks](docs/RUNBOOKS.md)
@@ -148,3 +151,7 @@ On the server:
 Rules in short: generic core in Git, instance values on the host
 (`/etc/homelab/instance.yml`); nothing exposed by accident; no SaaS required;
 secrets only as SOPS-encrypted files; pinned versions.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

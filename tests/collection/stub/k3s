@@ -1,0 +1,17 @@
+#!/bin/bash
+# Stand-in for k3s: a healthy cluster at the deployed commit, unless a file in /run/stub says otherwise.
+set -eu
+[ "$1" != --version ] || { echo "k3s version $(cat /run/stub/k3s-version) (stub)"; exit 0; }
+commit="$(cat /run/stub/flux-commit)"
+meta='"metadata":{"name":"%s","generation":1},"spec":{"sourceRef":{"name":"homelab"}}'
+ready='"conditions":[{"type":"Ready","status":"%s","message":"stub"}]'
+state=True; [ ! -e /run/stub/unhealthy ] || state=False
+# shellcheck disable=SC2059
+case "$*" in
+  *jsonpath*) cat /run/stub/workers 2>/dev/null || true ;;
+  *"get nodes"*) printf "{\"items\":[{\"kind\":\"Node\",$meta,\"status\":{$ready}}]}\n" server "$state" ;;
+  *gitrepositories*) printf "{\"items\":[{\"kind\":\"GitRepository\",$meta,\"status\":{\"observedGeneration\":1,\"artifact\":{\"revision\":\"sha1:%s\"},$ready}},
+      {\"kind\":\"Kustomization\",$meta,\"status\":{\"observedGeneration\":1,\"lastAppliedRevision\":\"sha1:%s\",$ready}}]}\n" homelab "$commit" True homelab "$commit" True ;;
+  *helmreleases*) printf "{\"items\":[{\"kind\":\"HelmRelease\",$meta,\"status\":{\"observedGeneration\":1,$ready}}]}\n" metallb True ;;
+  *) echo "stub k3s: $*" >&2; exit 1 ;;
+esac

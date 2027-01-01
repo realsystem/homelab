@@ -1,0 +1,107 @@
+---
+argument_specs:
+  main:
+    short_description: Deploy the homelab k3s server from a pinned commit
+    description:
+      - Runs the repository's own ./deploy on the server when the version, the settings or the health check call for it.
+    options: &cluster_options
+      homelab_deploy_version:
+        type: str
+        required: true
+        description:
+          - Full commit SHA to deploy. A branch only with homelab_deploy_allow_unpinned.
+      homelab_deploy_instance:
+        type: dict
+        required: true
+        no_log: true
+        description:
+          - Content of /etc/homelab/instance.yml, the variables of docs/CONFIG.md. May hold secrets.
+          - The whole file is written from it; settings that are missing here are removed.
+      homelab_deploy_allow_unpinned:
+        type: bool
+        default: false
+        description:
+          - Accept a branch name as the version. It is resolved to a commit at each run.
+      homelab_deploy_repo_url:
+        type: str
+        default: https://github.com/realsystem/homelab
+        description:
+          - https URL of the repository. Flux reads the same one.
+      homelab_deploy_checkout_dir:
+        type: path
+        default: /opt/realsystem/homelab
+        description:
+          - Root-owned checkout that this role manages.
+      homelab_deploy_force:
+        type: bool
+        default: false
+        description:
+          - Run the installer even if nothing calls for it.
+      homelab_deploy_allow_removals:
+        type: bool
+        default: false
+        description:
+          - Accept that hand-made settings disappear when the role takes over a machine, and that a worker the firewall admits
+            now is no longer admitted. Without it the role stops and names them.
+      homelab_deploy_timeout:
+        type: int
+        default: 5400
+        description:
+          - Seconds one run of ./deploy may take.
+      homelab_deploy_verify_timeout:
+        type: int
+        default: 600
+        description:
+          - Seconds each check may wait for the service to become healthy.
+      homelab_deploy_verify_client:
+        type: str
+        default: localhost
+        description:
+          - Inventory host from which the offered services are tried, as a client would. Empty skips that check.
+      homelab_deploy_allow_first_install:
+        type: bool
+        default: false
+        description:
+          - Allow the first installation on a machine without k3s. It creates the ZFS pools on empty disks.
+          - It has no effect on a machine that is already installed, where the pools must exist already.
+      homelab_deploy_age_key_file:
+        type: path
+        description:
+          - Age key on the controller, copied to /etc/homelab/age.key only if there is none. An installed key is never replaced.
+          - Empty means the key must be on the server already.
+      homelab_deploy_workers_v4:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Addresses of the worker nodes, admitted by the server firewall. Ignored if homelab_deploy_instance has
+            homelab_cluster_allow_v4.
+      homelab_deploy_firewall_allow:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - More ports to open for named sources. An entry that is taken out is closed again.
+        options:
+          address:
+            type: str
+            required: true
+            description: IPv4 address or CIDR of the source.
+          port:
+            type: int
+            required: true
+            description: Destination port.
+          proto:
+            type: str
+            choices: [tcp, udp]
+            default: tcp
+            description: Protocol.
+          service:
+            type: str
+            description: Short name, shown as a comment in the rule.
+  validate:
+    short_description: Check input and machine, read-only, without a checkout
+    options: *cluster_options
+  verify:
+    short_description: Check that the deployed service works, read-only
+    options: *cluster_options

@@ -4,6 +4,9 @@ exclude_paths:
   - .git/
   - .github/
   - ansible/collections/
+  # Linted on its own, from its own directory (CI job "collection").
+  - ansible/collection/
+  - ansible/examples/
   - clusters/
   - platform/
   - docs/

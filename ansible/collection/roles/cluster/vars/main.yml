@@ -1,0 +1,15 @@
+---
+# Workers: a list in the instance settings wins, as with proxmox/ansible/deploy.yml.
+homelab_deploy_settings: >-
+  {{ {'homelab_repo_mode': 'commit'}
+     | combine({'homelab_cluster_allow_v4': homelab_deploy_workers_v4} if homelab_deploy_workers_v4 | length > 0 else {})
+     | combine(homelab_deploy_instance)
+     | combine({'homelab_firewall_allow': (homelab_deploy_instance.homelab_firewall_allow | default([])) + homelab_deploy_firewall_allow}
+               if homelab_deploy_firewall_allow | length > 0 else {}) }}
+# What instance.yml will hold. Rendered through JSON, so that the text is the same every time.
+homelab_deploy_content: |
+  # Written by Ansible (role realsystem.homelab.cluster). Changes made here are overwritten.
+  {{ homelab_deploy_settings | to_json | from_json | to_nice_yaml(indent=2, width=1000) }}
+homelab_deploy_pools:
+  - "{{ homelab_deploy_settings.homelab_pool_fast | default('fast') }}"
+  - "{{ homelab_deploy_settings.homelab_pool_bulk | default('bulk') }}"

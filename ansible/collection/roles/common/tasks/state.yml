@@ -1,0 +1,48 @@
+---
+# /var/lib/realsystem/homelab.json: what was last deployed AND verified. Missing is normal; unreadable means unknown.
+- name: Look for the state of the last deploy
+  ansible.builtin.stat:
+    path: /var/lib/realsystem/homelab.json
+  register: homelab_deploy_state_file
+
+- name: Start with no known state
+  ansible.builtin.set_fact:
+    homelab_deploy_state: {}
+
+- name: Read the state
+  when: homelab_deploy_state_file.stat.exists
+  block:
+    - name: Read the state file
+      ansible.builtin.slurp:
+        src: /var/lib/realsystem/homelab.json
+      register: homelab_deploy_state_raw
+
+    - name: Parse it
+      ansible.builtin.set_fact:
+        homelab_deploy_state: "{{ homelab_deploy_state_raw.content | b64decode | from_json }}"
+
+    - name: Check it is complete
+      ansible.builtin.assert:
+        that:
+          - homelab_deploy_state is mapping
+          - homelab_deploy_state.version is match('^[0-9a-f]{40}$')
+          - homelab_deploy_state.settings_sha256 is match('^[0-9a-f]{64}$')
+          - homelab_deploy_state.salt | length >= 16
+        quiet: true
+  rescue:
+    - name: Forget it
+      ansible.builtin.set_fact:
+        homelab_deploy_state: {}
+
+    - name: Set the unreadable state file aside
+      ansible.builtin.command:
+        argv:
+          - mv
+          - --no-clobber
+          - /var/lib/realsystem/homelab.json
+          - "/var/lib/realsystem/homelab.json.unreadable-{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}"
+      changed_when: true
+
+    - name: Report it
+      ansible.builtin.debug:
+        msg: The state file was damaged. It was kept as homelab.json.unreadable-<time>, and the deploy runs again.

@@ -1,0 +1,22 @@
+---
+- name: Read the installed k3s version
+  ansible.builtin.command: /usr/local/bin/k3s --version
+  register: homelab_deploy_k3s_now
+  changed_when: false
+
+- name: Compare it with the pinned one
+  ansible.builtin.set_fact:
+    homelab_deploy_upgrade: "{{ homelab_deploy_k3s_from is version(homelab_deploy_k3s_to, '<') }}"
+    homelab_deploy_downgrade: "{{ homelab_deploy_k3s_from is version(homelab_deploy_k3s_to, '>') }}"
+  vars:
+    homelab_deploy_k3s_from: "{{ homelab_deploy_k3s_now.stdout_lines[0].split(' ')[2] }}"
+    homelab_deploy_k3s_to: >-
+      {{ homelab_deploy_settings.k3s_version
+         | default(homelab_deploy_known.stdout | regex_search('(?m)^k3s_version: *(\S+)', '\1') | first) }}
+
+- name: Refuse an older k3s
+  ansible.builtin.assert:
+    that: not homelab_deploy_downgrade
+    fail_msg: >-
+      This version pins an older k3s than the server runs ({{ homelab_deploy_k3s_now.stdout_lines[0] }}). k3s cannot go back:
+      pin a newer commit, or restore as in docs/RUNBOOKS.md, "An upgrade went wrong".

@@ -12,6 +12,7 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
   Cannot run in a cloud session without Docker; CI runs it.
 - Conformance (CI `conformance`): see `tests/conformance/README.md` (Hurl against any endpoint).
 - Network boot (CI `pxe`): `sudo tests/pxe/run.sh` boots QEMU machines from the pxe role; no Docker needed.
+- Collection (CI `collection`): `cd ansible/collection && ansible-lint`, `tests/collection/run.sh` (needs Docker).
 - Backup server (CI `pbs-install`, only when its files change): `tests/pxe/pbs-install.sh` installs the real ISO in a VM. It changes the machine it runs on; leave it to CI.
 - Host (on the server only): `sudo ./deploy check|site|status|upgrade|drift|restore-drill`.
 
@@ -19,6 +20,8 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 - `deploy`: POSIX shim, installs ansible-core and git from apt, runs `ansible/playbooks/<verb>.yml`
   with `/etc/homelab/instance.yml` if present.
 - `ansible/roles`: preflight, base, power, storage, network, cluster, gitops, protect, pxe, verify.
+- `ansible/collection/`: collection `realsystem.homelab`, wraps `./deploy` for an orchestrator (ADR 0039). Not to be confused with
+  the vendored `ansible/collections/`. Its variables all start with `homelab_deploy_`.
 - `clusters/home/platform.yaml`: Flux layers; `${HOMELAB_*}` from the `homelab-vars` ConfigMap pick each layer's variant.
 - `platform/<layer>/<variant>/`: layer contents; `platform/components/`: kustomize components apps include.
 - `tests/e2e/`: lab fixtures (OCI source, no ZFS); `tests/conformance/`: ingest contract tests.
@@ -33,7 +36,7 @@ platform layers with a telemetry ingest sink, and an optional layer to run it in
 - Requirements in `docs/REQUIREMENTS.md` carry ids and the check that proves them; design claims carry
   evidence tags [V] [R] [D] [A] [Q].
 - No hostnames, host IPs, site names or hardware names in `ansible/roles`, `ansible/playbooks`, `platform`
-  (gitleaks rules). Instance values live in `/etc/homelab/instance.yml` on the host.
+  or `ansible/collection` (gitleaks rules; the collection may name its namespace and use 192.0.2.0/24). Instance values live in `/etc/homelab/instance.yml` on the host.
 - Small shell utilities only where no ready tool exists (`homelab-ntfy`, `homelab-heartbeat`, `lab/lab.sh`, `proxmox/`).
 
 ## Gotchas

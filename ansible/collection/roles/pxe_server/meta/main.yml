@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: realsystem
+  description: Deploy only the homelab network boot server from a pinned commit
+  license: Apache-2.0
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Ubuntu
+      versions: [all]
+dependencies: []

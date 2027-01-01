@@ -69,6 +69,9 @@ node off, and run `storage`.
 
 ## The k3s step
 
+With an orchestrator ([ADR 0039](../adr/0039-deploy-from-an-orchestrator.md)) this step makes the VM and its first
+deploy; later deploys come from the role `realsystem.homelab.cluster`.
+
 One VM beside TrueNAS that is a complete k3s: control plane, storage classes `fast` and `bulk`, and room for normal
 pods ([ADR 0034](../adr/0034-k3s-beside-truenas.md)). Your computer needs `ansible-core`, `python3-yaml` and `ssh`
 (on Windows: WSL, with the settings and key copied into it, because SSH refuses keys on a Windows drive).

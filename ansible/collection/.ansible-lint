@@ -1,0 +1,5 @@
+---
+profile: production
+# The roles of this collection share their options: every variable starts with homelab_deploy_, not with the role's name.
+skip_list:
+  - var-naming[no-role-prefix]

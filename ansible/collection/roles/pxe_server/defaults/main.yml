@@ -1,0 +1,10 @@
+---
+# Required, no default: homelab_deploy_version, homelab_deploy_instance. Descriptions: meta/argument_specs.yml.
+homelab_deploy_allow_unpinned: false
+homelab_deploy_repo_url: https://github.com/realsystem/homelab
+homelab_deploy_checkout_dir: /opt/realsystem/homelab
+homelab_deploy_force: false
+homelab_deploy_allow_removals: false
+homelab_deploy_timeout: 5400
+homelab_deploy_verify_timeout: 600
+homelab_deploy_verify_client: localhost
