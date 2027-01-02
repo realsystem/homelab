@@ -1,0 +1,45 @@
+---
+# Makes the main boot server of the test, from the templates of the pxe role, with small stand-ins for the installers.
+- name: Main boot server
+  hosts: localhost
+  gather_facts: true
+  vars_files:
+    - /src/ansible/roles/pxe/defaults/main.yml
+  vars:
+    homelab_pxe_interface: eth0
+    homelab_pxe_address: "{{ ansible_facts.default_ipv4.address }}"
+    homelab_pxe_ipv4: "{{ ansible_facts.default_ipv4 }}"
+    homelab_pxe_http_port: 8069
+    homelab_pxe_ubuntu_enabled: true
+    homelab_pxe_iso_url: https://example.com/ubuntu.iso
+    homelab_pxe_proxmox_iso_url: https://example.com/proxmox.iso
+    homelab_pxe_proxmox_iso_sha256: ""
+    homelab_pxe_pbs_iso_url: ""
+    homelab_pxe_pbs_iso_sha256: ""
+    homelab_pxe_truenas_iso_url: ""
+    homelab_pxe_serial_console: ttyS0,115200
+    homelab_pxe_auto_operator: root
+    template_src: /src/ansible/roles/pxe/templates
+  tasks:
+    - name: Folders
+      ansible.builtin.file: {path: "{{ item }}", state: directory, mode: "0755"}
+      loop: ["{{ pxe_tftp_dir }}", "{{ pxe_http_dir }}/ubuntu", "{{ pxe_http_dir }}/proxmox", "{{ pxe_auto_dir }}", "{{ pxe_conf_dir }}"]
+    - name: Installers
+      ansible.builtin.shell: |
+        cd {{ pxe_http_dir }}
+        for f in ubuntu/vmlinuz ubuntu/initrd ubuntu/ubuntu.iso proxmox/linux26 proxmox/initrd.gz proxmox/proxmox.iso proxmox/proxmox-auto.iso; do
+          head -c 3000001 /dev/urandom > $f
+        done
+        echo secret > auto/answer.toml; echo x > auto-proxmox.ipxe
+        cp /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi {{ pxe_tftp_dir }}/
+      changed_when: true
+    - name: Settings
+      ansible.builtin.template: {src: "{{ template_src }}/{{ item.src }}", dest: "{{ item.dest }}", mode: "0644"}
+      loop:
+        - {src: dnsmasq.conf.j2, dest: "{{ pxe_conf_dir }}/dnsmasq.conf"}
+        - {src: boot.ipxe.j2, dest: "{{ pxe_http_dir }}/boot.ipxe"}
+        - {src: nginx.conf.j2, dest: /etc/nginx/sites-enabled/homelab-pxe}
+        - {src: homelab-pxe.service.j2, dest: /etc/systemd/system/homelab-pxe.service}
+    - name: Start
+      ansible.builtin.shell: systemctl daemon-reload && systemctl unmask nginx ssh && systemctl start homelab-pxe nginx ssh  # noqa: command-instead-of-module
+      changed_when: true

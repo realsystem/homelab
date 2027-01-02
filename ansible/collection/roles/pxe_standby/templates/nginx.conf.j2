@@ -1,0 +1,12 @@
+# Managed by Ansible (ADR 0041). Boot files only, read-only.
+server {
+	listen {{ homelab_pxe_standby_port }};
+	server_name _;
+	root {{ homelab_pxe_standby_root }}/http;
+	default_type application/octet-stream;
+	access_log /var/log/nginx/homelab-pxe-standby.log;
+
+	location / {
+		try_files $uri =404;
+	}
+}

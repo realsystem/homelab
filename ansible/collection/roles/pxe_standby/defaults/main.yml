@@ -1,0 +1,6 @@
+---
+homelab_pxe_standby_interface: ""            # empty = the one with the default route
+homelab_pxe_standby_interval: 20             # seconds between two looks at the main server
+homelab_pxe_standby_misses: 9                # so many in a row without an answer: take over
+homelab_pxe_standby_copy_timeout: 5400
+homelab_pxe_standby_verify_client: localhost

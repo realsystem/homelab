@@ -61,7 +61,7 @@ jobs:
             ansible-playbook --syntax-check "$p"
           done
       - name: shellcheck
-        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/backup/run.sh tests/collection/run.sh tests/collection/stub/* tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh tests/pxe/pbs-install.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/ansible/files/homelab-worker-guard proxmox/ansible/files/homelab-worker-reaper proxmox/*.sh proxmox/*/*.sh
+        run: shellcheck -x deploy lab/lab.sh tests/alerts/run.sh tests/backup/run.sh tests/collection/run.sh tests/collection/stub/* tests/pxe/standby.sh tests/recovery/run.sh tests/recovery/mock/* tests/local/simulate.sh tests/pxe/run.sh tests/pxe/pbs-install.sh ansible/roles/base/files/* ansible/roles/pxe/files/homelab-pxe-oneshot proxmox/ansible/files/homelab-worker-guard proxmox/ansible/files/homelab-worker-reaper proxmox/*.sh proxmox/*/*.sh
       - name: Recovery paths (restore drill, set-aside, off-site volumes) against stubs
         run: tests/recovery/run.sh
       - name: Proxmox layer dry runs against stubs
@@ -219,6 +219,16 @@ jobs:
       - name: Boot from the network
         timeout-minutes: 25
         run: sudo env "PATH=$PATH" tests/pxe/run.sh
+
+  pxe-standby:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The standby server takes over and steps back
+        run: tests/pxe/standby.sh
 
   # The lab (lab/lab.sh, Autonomy's lab contract): real k3s and Flux, the working tree of
   # this commit, every platform layer except the ZFS driver; then the verify checks.

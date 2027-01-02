@@ -1,0 +1,9 @@
+# Managed by Ansible (ADR 0041). Started and stopped by homelab-pxe-standby.service, never at boot.
+[Unit]
+Description=Standby network boot: answer machines that boot (proxy DHCP and TFTP)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file={{ homelab_pxe_standby_conf_dir }}/dnsmasq.conf --pid-file= --log-facility=-
+Restart=on-failure
+RestartSec=5s

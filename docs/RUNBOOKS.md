@@ -270,6 +270,9 @@ Leave your router's DHCP settings alone.
 
 **Turn it off.** Set it to `false` and run `sudo ./deploy`. To free the space: `sudo rm -r /srv/homelab-pxe`.
 
+**A second server for the day this one is gone.** The role [pxe_standby](../ansible/collection/roles/pxe_standby/README.md) copies it to
+another machine, which takes over after 3 to 5 minutes without an answer. Who answers now: `homelab-pxe-standby status` there.
+
 ### From a machine that is not the homelab server
 
 Needed when the homelab servers themselves are to be installed (ADR 0029). The machine runs Ubuntu

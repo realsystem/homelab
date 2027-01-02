@@ -1,0 +1,221 @@
+#!/usr/bin/python3
+"""Standby network boot server (ADR 0041). Settings: /etc/homelab-pxe-standby/settings.json
+
+  watch    ask the main server again and again; answer network boots only while it does not (the service)
+  status   who answers now, and is the copy complete
+  check    read every copied file and compare it with its checksum
+  plan     stdin: the main server's list of files; prints which ones are missing here or differ
+  copy     stdin: the same list, with checksums for those; fetches them and removes what the main server no longer has
+  loaders  stdin: {name: base64}, the two small programs a machine fetches first; prints the ones that changed
+"""
+import base64
+import hashlib
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+SETTINGS = Path("/etc/homelab-pxe-standby/settings.json")
+MAC = bytes.fromhex("020000000001")     # locally administered, no real machine
+SPARE = 1 << 30                         # left free on the disk after a copy
+
+
+def say(text):
+    print(text, flush=True)
+
+
+# --- is the main server there?
+
+def menu_answers(s):
+    try:
+        with urllib.request.urlopen(s["primary"] + "/boot.ipxe", timeout=s["timeout"]) as r:
+            return r.read(6) == b"#!ipxe"
+    except (OSError, ValueError):
+        return False
+
+
+def boot_request(xid, own):
+    def opt(n, data):
+        return bytes([n, len(data)]) + data
+    head = struct.pack("!BBBBIHH4s4s4s4s16s64s128s", 1, 1, 6, 0, xid, 0, 0, socket.inet_aton(own), b"", b"", b"", MAC, b"", b"")
+    return (head + b"\x63\x82\x53\x63" + opt(53, b"\x03") + opt(93, b"\x00\x07") + opt(94, b"\x01\x03\x10")
+            + opt(97, b"\x00" + MAC.ljust(16, b"\x00")) + opt(60, b"PXEClient:Arch:00007:UNDI:003016") + opt(55, bytes([43, 60, 66, 67]))
+            + b"\xff").ljust(300, b"\x00")
+
+
+def boot_answers(s):
+    """Ask as a machine's firmware does, straight at the main server, so nothing else on the network notices."""
+    xid = int.from_bytes(os.urandom(4), "big")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        u.settimeout(s["timeout"])
+        try:
+            u.connect((s["primary"].split("/")[2].split(":")[0], 4011))
+            u.send(boot_request(xid, u.getsockname()[0]))
+            answer = u.recv(2048)
+        except OSError:
+            return False
+    return len(answer) > 240 and answer[0] == 2 and answer[4:8] == xid.to_bytes(4, "big")
+
+
+def main_server_answers(s):
+    return menu_answers(s) and boot_answers(s)
+
+
+# --- taking over
+
+def unit(verb, s):
+    return subprocess.run(["systemctl", verb, s["unit"]], check=False, stdout=subprocess.DEVNULL).returncode == 0
+
+
+def step(s, missed, answers, active):
+    """One look. Returns the new number of missed answers and what to do: start, stop or nothing."""
+    if answers:
+        return 0, "stop" if active else None
+    missed = min(missed + 1, s["misses"])
+    return missed, "start" if missed >= s["misses"] and not active else None
+
+
+def watch(s):
+    missed, before = 0, None
+    while True:
+        answers = main_server_answers(s)
+        if answers != before:
+            say("the main server answers" if answers else "the main server does not answer")
+            before = answers
+        missed, verb = step(s, missed, answers, unit("is-active", s))
+        if verb and unit(verb, s):
+            say("TAKING OVER: this machine answers network boots now" if verb == "start" else "standing by again")
+        time.sleep(s["interval"])
+
+
+# --- the copy
+
+def files_dir(s):
+    return Path(s["http_dir"])
+
+
+def read_state(s):
+    try:
+        return json.loads(Path(s["state"]).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(s, state):
+    tmp = Path(s["state"] + ".new")
+    tmp.write_text(json.dumps(state, indent=1, sort_keys=True))
+    os.replace(tmp, s["state"])
+
+
+def size(path):
+    return path.stat().st_size if path.is_file() else -1
+
+
+def safe(name):
+    p = Path(name)
+    if p.is_absolute() or ".." in p.parts or not p.parts:
+        raise SystemExit(f"refused: {name} is not a path below the boot files")
+    return name
+
+
+def plan(s, files):
+    state = read_state(s)
+    return [f["path"] for f in files if size(files_dir(s) / safe(f["path"])) != f["size"]
+            or any(state.get(f["path"], {}).get(k) != f[k] for k in ("size", "mtime"))]
+
+
+def extra(s, files):
+    wanted = {f["path"] for f in files} | {"boot.ipxe"}
+    return [p for p in sorted(files_dir(s).rglob("*")) if p.is_file() and str(p.relative_to(files_dir(s))) not in wanted]
+
+
+def copy(s, files):
+    todo = set(plan(s, files))
+    state = {k: v for k, v in read_state(s).items() if k in {f["path"] for f in files}}
+    for p in extra(s, files):           # first, so that there is room for what replaces it
+        p.unlink()
+        say(f"removed {p.name}")
+    need, free = sum(f["size"] for f in files if f["path"] in todo) + SPARE, shutil.disk_usage(files_dir(s)).free
+    if need > free:
+        raise SystemExit(f"not enough room: {need >> 20} MB needed, {free >> 20} MB free")
+    for f in files:
+        if f["path"] not in todo:
+            continue
+        dest = files_dir(s) / f["path"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part, h = dest.with_name(dest.name + ".part"), hashlib.sha256()
+        with urllib.request.urlopen(f"{s['primary']}/{f['path']}", timeout=60) as r, part.open("wb") as out:
+            while block := r.read(1 << 20):
+                h.update(block)
+                out.write(block)
+            out.flush()
+            os.fsync(out.fileno())
+        if h.hexdigest() != f["sha256"]:
+            part.unlink()
+            raise SystemExit(f"{f['path']}: the checksum is not that of the main server's file, refused")
+        part.chmod(0o644)
+        os.replace(part, dest)
+        state[f["path"]] = f
+        write_state(s, state)
+        say(f"copied {f['path']}")
+    write_state(s, state)
+
+
+def loaders(s, given):
+    for name, text in given.items():
+        data, dest = base64.b64decode(text, validate=True), Path(s["tftp_dir"]) / Path(name).name
+        if len(data) < 10000:
+            raise SystemExit(f"{name}: too small for a loader, refused")
+        if not dest.is_file() or dest.read_bytes() != data:
+            new = dest.with_name(dest.name + ".new")
+            new.write_bytes(data)
+            new.chmod(0o644)
+            os.replace(new, dest)
+            say(name)
+
+
+def problems(s, read=False):
+    state, out = read_state(s), []
+    if not state:
+        out.append("nothing was copied yet")
+    for name, f in state.items():
+        p = files_dir(s) / name
+        if size(p) != f["size"]:
+            out.append(f"{name}: missing or cut short")
+        elif read:
+            with p.open("rb") as fh:
+                if hashlib.file_digest(fh, "sha256").hexdigest() != f["sha256"]:
+                    out.append(f"{name}: damaged")
+    return out
+
+
+def main():
+    verbs = ("watch", "status", "check", "plan", "copy", "loaders")
+    if len(sys.argv) != 2 or sys.argv[1] not in verbs:
+        raise SystemExit(__doc__)
+    verb, s = sys.argv[1], json.loads(SETTINGS.read_text())
+    if verb == "watch":
+        watch(s)
+    elif verb == "plan":
+        print(json.dumps(plan(s, json.load(sys.stdin))))
+    elif verb == "copy":
+        copy(s, json.load(sys.stdin))
+    elif verb == "loaders":
+        loaders(s, json.load(sys.stdin))
+    else:
+        bad = problems(s, read=verb == "check")
+        if verb == "status":
+            say(f"main server: {'answers' if main_server_answers(s) else 'does NOT answer'}")
+            say(f"this machine: {'ANSWERS network boots' if unit('is-active', s) else 'stands by'}")
+        say("\n".join(bad) or f"copy: complete, {len(read_state(s))} files")
+        sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -52,6 +52,7 @@ task, drill), **[A]** stated but not yet proven, **[Q]** open.
 | HL-058 | A physical worker without its cluster for 10 minutes shuts down, unless it is on hold; the server removes only on-demand workers that are away | M | `proxmox/tests/worker.sh` (CI, stubs) | [V] |
 | HL-060 | A deploy from an orchestrator puts host and Flux at the same commit, is recorded only after an independent check, and changes nothing when nothing changed | M | `tests/collection/run.sh` (CI, stand-ins for k3s, ZFS and `./deploy`); real deploy in a VM | [V] |
 | HL-061 | On an installed machine no deploy from an orchestrator makes, imports or erases a pool, and a network boot server never becomes a k3s server | M | `tests/collection/run.sh` (CI) | [V] |
+| HL-062 | A standby network boot server answers only while the main one does not, and holds only files that match the main server's checksums | M | `tests/pxe/standby.sh` (CI `pxe-standby`: real systemd, dnsmasq, nginx, and a machine that boots) | [V] |
 | HL-036 | k3s crash loops stop after the configured limit and alert | S | systemd start limits on k3s | [V] |
 
 ## Telemetry ingest

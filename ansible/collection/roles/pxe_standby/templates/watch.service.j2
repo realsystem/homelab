@@ -1,0 +1,17 @@
+# Managed by Ansible (ADR 0041).
+[Unit]
+Description=Standby network boot: watch the main server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart={{ homelab_pxe_standby_program }} watch
+Restart=always
+RestartSec=10s
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
