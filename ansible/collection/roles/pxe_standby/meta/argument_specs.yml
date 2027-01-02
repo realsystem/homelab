@@ -1,0 +1,35 @@
+---
+argument_specs:
+  main:
+    short_description: Copy the network boot server to a second machine, which answers only while the first does not
+    options: &options
+      homelab_pxe_standby_primary:
+        type: str
+        required: true
+        description: Inventory host that runs the role pxe_server. Its files are read over its own connection, without administrator rights.
+      homelab_pxe_standby_interface:
+        type: str
+        default: ""
+        description: Network card of the boot network. Empty = the one with the default route.
+      homelab_pxe_standby_interval:
+        type: int
+        default: 20
+        description: Seconds between two looks at the main server.
+      homelab_pxe_standby_misses:
+        type: int
+        default: 9
+        description: This many looks in a row without an answer, and the standby server takes over.
+      homelab_pxe_standby_copy_timeout:
+        type: int
+        default: 5400
+        description: Seconds the copy of the installers may take.
+      homelab_pxe_standby_verify_client:
+        type: str
+        default: localhost
+        description: Inventory host from which the menu is tried, as a client would. Empty skips that check.
+  validate:
+    short_description: Check settings and machine, read-only
+    options: *options
+  verify:
+    short_description: Check that the copy is complete and the watcher runs, read-only
+    options: *options

@@ -1,0 +1,153 @@
+---
+- name: Read the main server's menu
+  ansible.builtin.slurp:
+    src: /srv/homelab-pxe/http/boot.ipxe
+  delegate_to: "{{ homelab_pxe_standby_primary }}"
+  become: false
+  register: homelab_pxe_standby_main_menu
+
+- name: The menu must name its server
+  ansible.builtin.assert:
+    that: homelab_pxe_standby_primary_url | length > 0
+    fail_msg: "No line `set base http://ADDRESS:PORT` in the menu of {{ homelab_pxe_standby_primary }}. Nothing was changed."
+    quiet: true
+
+- name: Read the main server's loaders
+  ansible.builtin.slurp:
+    src: "/srv/homelab-pxe/tftp/{{ item }}"
+  delegate_to: "{{ homelab_pxe_standby_primary }}"
+  become: false
+  register: homelab_pxe_standby_main_loaders
+  loop: "{{ homelab_pxe_standby_loaders }}"
+  no_log: true    # a megabyte of text
+
+# dnsmasq-base is the program without the system service, which would answer at once.
+- name: Install the packages
+  ansible.builtin.apt:
+    name: [dnsmasq-base, nginx]
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 86400
+
+- name: Create the directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ homelab_pxe_standby_conf_dir }}"
+    - "{{ homelab_pxe_standby_state_dir }}"
+    - "{{ homelab_pxe_standby_root }}"
+    - "{{ homelab_pxe_standby_root }}/http"
+    - "{{ homelab_pxe_standby_root }}/tftp"
+
+- name: Install the program
+  ansible.builtin.copy:
+    src: homelab-pxe-standby
+    dest: "{{ homelab_pxe_standby_program }}"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart the watcher
+
+- name: Write its settings
+  ansible.builtin.copy:
+    content: |
+      {{ homelab_pxe_standby_settings | to_nice_json }}
+    dest: "{{ homelab_pxe_standby_conf_dir }}/settings.json"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    homelab_pxe_standby_settings:
+      primary: "{{ homelab_pxe_standby_primary_url }}"
+      unit: homelab-pxe-standby-answer.service
+      interval: "{{ homelab_pxe_standby_interval | int }}"
+      misses: "{{ homelab_pxe_standby_misses | int }}"
+      timeout: 5
+      http_dir: "{{ homelab_pxe_standby_root }}/http"
+      tftp_dir: "{{ homelab_pxe_standby_root }}/tftp"
+      state: "{{ homelab_pxe_standby_state_dir }}/files.json"
+  notify: Restart the watcher
+
+- name: Write the loaders
+  ansible.builtin.command:
+    argv: ["{{ homelab_pxe_standby_program }}", loaders]
+    stdin: "{{ dict(homelab_pxe_standby_loaders | zip(homelab_pxe_standby_main_loaders.results | map(attribute='content'))) | to_json }}"
+  register: homelab_pxe_standby_written
+  changed_when: homelab_pxe_standby_written.stdout | length > 0
+  when: not ansible_check_mode
+
+- name: Copy the installers
+  ansible.builtin.include_tasks: files.yml
+
+# Last of the files, so a menu never offers what is not there. Unattended installs stay with the main server.
+- name: Write the menu, with this machine's address
+  ansible.builtin.copy:
+    content: >-
+      {{ homelab_pxe_standby_menu | replace('set base ' ~ homelab_pxe_standby_primary_url, 'set base ' ~ homelab_pxe_standby_url)
+         | regex_replace('(?m)^(# Only a machine that was armed.*|chain --autofree .*/auto/.*)\n', '')
+         | regex_replace('(?m)^(menu .*)$', '\1 (standby server)') }}
+    dest: "{{ homelab_pxe_standby_root }}/http/boot.ipxe"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the web server's site
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/sites-available/homelab-pxe-standby
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload the web server
+
+- name: Enable the site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/homelab-pxe-standby
+    dest: /etc/nginx/sites-enabled/homelab-pxe-standby
+    state: link
+    force: "{{ ansible_check_mode }}"
+  notify: Reload the web server
+
+- name: Remove the web server's welcome page
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload the web server
+
+- name: Write the boot answers
+  ansible.builtin.template:
+    src: dnsmasq.conf.j2
+    dest: "{{ homelab_pxe_standby_conf_dir }}/dnsmasq.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Renew the answers
+
+- name: Install the services
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.unit }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: answer.service.j2, unit: homelab-pxe-standby-answer.service}
+    - {src: watch.service.j2, unit: homelab-pxe-standby.service}
+  loop_control: {label: "{{ item.unit }}"}
+  notify: [Renew the answers, Restart the watcher]
+
+- name: Apply
+  ansible.builtin.meta: flush_handlers
+
+- name: Start the web server and the watcher, also at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [nginx, homelab-pxe-standby]
+  when: not ansible_check_mode

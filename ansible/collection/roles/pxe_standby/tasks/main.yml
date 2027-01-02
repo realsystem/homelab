@@ -1,0 +1,39 @@
+---
+- name: Check everything that can be checked before the first change
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Read the main server's list of files
+  ansible.builtin.command:
+    argv: [python3, "-"]
+    stdin: "{{ lookup('ansible.builtin.file', 'list.py') }}"
+  delegate_to: "{{ homelab_pxe_standby_primary }}"
+  become: false
+  register: homelab_pxe_standby_list
+  changed_when: false
+  check_mode: false
+  ignore_unreachable: true
+
+- name: Look for an earlier copy
+  ansible.builtin.stat:
+    path: "{{ homelab_pxe_standby_state_dir }}/files.json"
+    get_checksum: false
+  register: homelab_pxe_standby_earlier
+
+- name: The first copy needs the main server
+  ansible.builtin.assert:
+    that: homelab_pxe_standby_list is not unreachable or homelab_pxe_standby_earlier.stat.exists
+    fail_msg: "{{ homelab_pxe_standby_primary }} cannot be reached, and there is no earlier copy. Nothing was changed."
+    quiet: true
+
+- name: Set up the standby server
+  when: homelab_pxe_standby_list is not unreachable
+  ansible.builtin.include_tasks: install.yml
+
+- name: Keep the earlier copy while the main server is away
+  when: homelab_pxe_standby_list is unreachable
+  ansible.builtin.debug:
+    msg: "{{ homelab_pxe_standby_primary }} cannot be reached: this machine keeps the copy it has."
+
+- name: Verify
+  when: not ansible_check_mode
+  ansible.builtin.include_tasks: verify.yml

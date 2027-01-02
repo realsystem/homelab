@@ -1,0 +1,17 @@
+# Managed by Ansible (ADR 0041). Same as the main server's, with this machine's addresses. Runs only while that one is away.
+port=0
+interface={{ homelab_pxe_standby_nic }}
+bind-interfaces
+dhcp-range={{ homelab_pxe_standby_net.network }},proxy
+log-dhcp
+
+enable-tftp
+tftp-root={{ homelab_pxe_standby_root }}/tftp
+
+# Stage 1: firmware loads iPXE over TFTP. Stage 2: iPXE (it sends option 175) loads the menu over HTTP.
+dhcp-match=set:ipxe,175
+pxe-service=tag:!ipxe,x86PC,"iPXE (BIOS)",undionly.kpxe
+pxe-service=tag:!ipxe,BC_EFI,"iPXE (UEFI)",ipxe.efi
+pxe-service=tag:!ipxe,X86-64_EFI,"iPXE (UEFI)",ipxe.efi
+# The server address at the end is required: iPXE ignores a proxy reply without one.
+dhcp-boot=tag:ipxe,{{ homelab_pxe_standby_url }}/boot.ipxe,,{{ homelab_pxe_standby_net.address }}

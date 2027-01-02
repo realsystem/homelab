@@ -1,0 +1,26 @@
+---
+# Read-only. Runs first in main.yml, or alone with tasks_from: validate.
+- name: Read the network settings
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", network, distribution]
+
+- name: Look for a main boot server or k3s on this machine
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: [/etc/systemd/system/homelab-pxe.service, /etc/homelab/pxe-server-only, /usr/local/bin/k3s]
+  register: homelab_pxe_standby_found
+
+- name: Check settings and machine
+  ansible.builtin.assert:
+    that:
+      - homelab_pxe_standby_primary in groups['all']
+      - homelab_pxe_standby_primary != inventory_hostname
+      - homelab_pxe_standby_found.results | selectattr('stat.exists') | length == 0
+      - homelab_pxe_standby_net.address is defined and homelab_pxe_standby_net.network is defined
+      - homelab_pxe_standby_interval | int >= 1 and homelab_pxe_standby_misses | int >= 1
+    fail_msg: >-
+      homelab_pxe_standby_primary must be another machine of the inventory; this machine may be neither a main boot server nor a k3s
+      server (found: {{ homelab_pxe_standby_found.results | selectattr('stat.exists') | map(attribute='item') | join(', ') or 'nothing' }});
+      and {{ homelab_pxe_standby_nic or 'a network card with the default route' }} needs an IPv4 address. Nothing was changed.
+    quiet: true

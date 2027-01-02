@@ -4,3 +4,4 @@
 
 - Roles `cluster` and `pxe_server`.
 - Role `backup`.
+- Role `pxe_standby`.

@@ -1,0 +1,12 @@
+---
+homelab_pxe_standby_conf_dir: /etc/homelab-pxe-standby
+homelab_pxe_standby_root: /srv/homelab-pxe-standby
+homelab_pxe_standby_state_dir: /var/lib/homelab-pxe-standby
+homelab_pxe_standby_program: /usr/local/sbin/homelab-pxe-standby
+homelab_pxe_standby_loaders: [undionly.kpxe, ipxe.efi]
+homelab_pxe_standby_nic: "{{ homelab_pxe_standby_interface or ansible_facts.default_ipv4.interface | default('') }}"
+homelab_pxe_standby_net: "{{ (ansible_facts[homelab_pxe_standby_nic | regex_replace('[^A-Za-z0-9_]', '_')] | default({})).ipv4 | default({}) }}"
+homelab_pxe_standby_menu: "{{ homelab_pxe_standby_main_menu.content | b64decode }}"
+homelab_pxe_standby_primary_url: "{{ homelab_pxe_standby_menu | regex_search('(?m)^set base (http://[0-9.]+:[0-9]+)$', '\\1') | default([''], true) | first }}"
+homelab_pxe_standby_port: "{{ homelab_pxe_standby_primary_url | regex_replace('^.*:', '') }}"
+homelab_pxe_standby_url: "http://{{ homelab_pxe_standby_net.address | default('') }}:{{ homelab_pxe_standby_port }}"
