@@ -72,9 +72,9 @@ def space_here():
 
 
 def space_there():
-    """The other machine says it itself (tasks/target.yml). One that was prepared before it could gives no answer: unknown, not wrong."""
+    """The other machine says it itself (tasks/target.yml). One that was prepared before it could starts to speak rclone's binary protocol: unknown, not wrong."""
     try:
-        r = subprocess.run([*COPY, "space"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+        r = subprocess.run([*COPY, "space"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=120, check=False)
     except subprocess.TimeoutExpired:
         return None
     said = dict(re.findall(r"^(free|used)=(\d+)$", r.stdout, re.M))
