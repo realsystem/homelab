@@ -259,7 +259,9 @@ def test_second_copy_without_room(s):
     s.run("copy")
     (s.tmp / "space").write_text("free=100000\nused=7\n")
     s.run("copy")                                                  # nothing new to send: no room is needed
-    (s.tmp / "space").write_text("")
+    (s.tmp / "space").write_bytes(b"\x00\x00\x1e\x04\x00\x00\x00\x00\x00\x00\x05\x00\x10\x00\x00\x00\x03\x00\x00\x00\xfa\x00\x06")   # an older version: HTTP/2
+    s.put("more")
+    s.run("copy")
     r = s.status([("cam", "system", 2)])                           # prepared by an older version
     assert r["ok"] and "does not say how much room" in "\n".join(r["lines"])
 
