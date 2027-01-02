@@ -36,7 +36,7 @@ import termios
 import time
 
 KNOWN = {"name", "workdir", "owner", "timeout", "never", "paths", "exclude", "commands", "prepare", "cli", "snmp", "required", "contains", "lock_file",
-         "lock_seconds", "enabled", "max_age_days"}
+         "lock_seconds", "enabled", "max_age_days", "min_free_mb"}
 MAGIC = b"SQLite format 3\x00"
 
 
@@ -49,6 +49,13 @@ def matches(path, patterns):
     parts = path.rstrip("/").split("/")
     above = ["/".join(parts[:n]) for n in range(2, len(parts) + 1)]
     return any(fnmatch.fnmatchcase(p if "/" in pattern else p.rsplit("/", 1)[-1], pattern.rstrip("/")) for pattern in patterns for p in above)
+
+
+def room(path, need, keep):
+    """Collecting must not fill the disk of a machine that works."""
+    free = shutil.disk_usage(path).free
+    if free - need < keep:
+        raise Problem(f"not enough room on the machine: {free >> 20} MB free in {path}, this needs {need >> 20} MB more, and {keep >> 20} MB must stay free")
 
 
 # ---------------------------------------------------------------- databases
@@ -109,9 +116,9 @@ def glob_url(path):
 # ---------------------------------------------------------------- files
 
 class Archive:
-    def __init__(self, path, work, never):
+    def __init__(self, path, work, never, keep=0):
         self.tar = tarfile.open(path, "w", format=tarfile.PAX_FORMAT)  # noqa: SIM115
-        self.work, self.never = work, never
+        self.work, self.never, self.keep = work, never, keep
         self.names, self.skipped, self.databases, self.sizes = set(), [], [], {}
 
     def add(self, source, name, info_from=None):
@@ -126,6 +133,7 @@ class Archive:
         if info.isreg():
             with open(source, "rb") as f:
                 limit = os.fstat(f.fileno()).st_size
+                room(self.work, limit * (1 if limit <= 1 << 24 else 2), self.keep)  # a large one is there twice for a moment
                 if limit <= 1 << 24:
                     data = f.read(1 << 24)  # some file systems report sizes that are not true
                     info.size = len(data)
@@ -161,6 +169,7 @@ class Archive:
                     return
                 if is_sqlite(path):
                     copy = os.path.join(self.work, "db")
+                    room(self.work, sum(os.path.getsize(path + x) for x in ("", "-wal") if os.path.exists(path + x)), self.keep)
                     copy_sqlite(path, copy)
                     self.add(copy, path[1:], info_from=path)
                     os.unlink(copy)
@@ -392,6 +401,8 @@ def untlv(data, at=0):
 
 
 def snmp(spec, archive):
+    if not spec.get("community"):
+        raise Problem("its SNMP community is not set")
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(float(spec.get("wait", 2)))
     target, lines, number = (spec["host"], int(spec.get("port", 161))), [], 0
@@ -467,10 +478,12 @@ def collect(spec):
         full = os.path.join(root, old)
         if time.time() - os.lstat(full).st_mtime > max(3600, 2 * int(spec.get("timeout", 600))):  # younger: maybe still in use
             shutil.rmtree(full) if os.path.isdir(full) and not os.path.islink(full) else os.unlink(full)
+    keep = int(spec.get("min_free_mb", 0)) << 20
+    room(root, 0, keep)
     work = tempfile.mkdtemp(prefix="work-", dir=root)
     result = tempfile.mkstemp(prefix="item-", suffix=".tar", dir=root)[1]
     try:
-        archive = Archive(result, work, spec.get("never", []))
+        archive = Archive(result, work, spec.get("never", []), keep)
         limit = int(spec.get("timeout", 600))
         if spec.get("prepare"):
             out = os.path.join(work, "out")

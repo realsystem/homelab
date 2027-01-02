@@ -20,8 +20,9 @@ class Store:
         self.tmp, self.first, self.second = tmp, tmp / "first", tmp / "second"
         self.first.mkdir()
         self.second.mkdir()
-        (tmp / "remote").write_text(f"#!/bin/sh\nexec rclone serve restic --stdio --append-only --config /dev/null {self.second}\n")
+        (tmp / "remote").write_text(f"#!/bin/sh\nfor a; do :; done; [ \"$a\" = space ] && exec cat {tmp}/space\nexec rclone serve restic --stdio --append-only --config /dev/null {self.second}\n")
         (tmp / "remote").chmod(0o755)
+        (tmp / "space").write_text("free=50000000000\nused=1000\n")
         self.env = {**os.environ, "BACKUP_STORE": str(self.first), "RESTIC_PASSWORD": "made-up-password", "RESTIC_CACHE_DIR": str(tmp / "cache"),
                     "BACKUP_COPY": json.dumps([str(tmp / "remote"), "-o", "ProxyCommand=x y"])}
 
@@ -105,12 +106,12 @@ def test_no_writing_through_a_link(s, tmp_path):
     assert os.listdir(tmp_path / "victim") == []
 
 
-def test_second_copy_cannot_be_deleted(s, tmp_path):
+@pytest.mark.parametrize("args", [["--tag", "system", "--unsafe-allow-remove-all", "--prune"], ["latest"]], ids=["all", "one"])
+def test_second_copy_cannot_be_deleted(s, tmp_path, args):   # restic retries for half a minute
     s.put("one")
     assert "complete, 1 items" in s.run("copy")
     repo = ["restic", "-r", "rclone:copy", "-o", f"rclone.program={tmp_path}/remote", "-o", "rclone.args=x"]
-    for args in (["forget", "--tag", "system", "--unsafe-allow-remove-all", "--prune"], ["forget", "latest"]):
-        subprocess.run([*repo, *args], env=s.env, capture_output=True, text=True, timeout=60, check=False)
+    subprocess.run([*repo, "forget", *args], env=s.env, capture_output=True, text=True, timeout=60, check=False)
     shutil.rmtree(tmp_path / "cache", ignore_errors=True)
     assert s.status([("cam", "system", 2)])["rows"][0]["second_copy"] is True
     assert "second copy: every byte" in s.run("check")
@@ -221,3 +222,52 @@ def test_restore_takes_the_newest_of_both(s, tmp_path):
     s.run("copy", **other)
     assert "from the second copy" in s.run("get", "cam", "system", tmp_path / "out")
     assert (tmp_path / "out/etc/app.conf").read_text() == "two"
+
+
+def test_sizes_are_tracked(s):
+    s.put("x" * 400_000)
+    s.run("copy")
+    r = s.status([("cam", "system", 2)])
+    row = r["rows"][0]
+    assert row["bytes"] > 400_000 and row["bytes_before"] is None and r["ok"]
+    assert "second copy: 1 kB used, 50.0 GB free" in "\n".join(r["lines"]) and r["space"]["this computer"]["used"] > 0
+    s.put("x" * 500_000)
+    s.run("copy")
+    text = "\n".join(s.status([("cam", "system", 2)])["lines"])
+    assert "+102 kB" in text or "+100 kB" in text, text
+    assert "look at it" not in text
+    s.put("x")                                                     # most of it is gone: saved, but the owner is told
+    s.run("copy")
+    r = s.status([("cam", "system", 2)])
+    assert r["ok"] and "less than half" in "\n".join(r["lines"])
+
+
+def test_room_is_checked_before_saving(s, tmp_path):
+    path, sha = s.tar("x" * 300_000)
+    s.run("room", 300_000)
+    for env in ({"BACKUP_HOST_FREE": "200000"}, {"BACKUP_HOST_FREE": "3000000", "BACKUP_MIN_FREE_MB": "3"}):   # a virtual disk says more than there is
+        assert "not enough room for the store" in s.run("room", 300_000, ok=False, **env)
+        assert "not enough room for the store" in s.run("put", "cam", "system", path, sha, ok=False, **env)
+    assert s.status([("cam", "system", 2)])["rows"][0]["state"] == "never saved"
+
+
+def test_second_copy_without_room(s):
+    s.put(os.urandom(200_000).hex())
+    (s.tmp / "space").write_text("free=100000\nused=7\n")
+    assert "not enough room for the second copy: 100 kB free" in s.run("copy", ok=False)
+    (s.tmp / "space").write_text("free=900000\nused=7\n")
+    s.run("copy")
+    (s.tmp / "space").write_text("free=100000\nused=7\n")
+    s.run("copy")                                                  # nothing new to send: no room is needed
+    (s.tmp / "space").write_text("")
+    r = s.status([("cam", "system", 2)])                           # prepared by an older version
+    assert r["ok"] and "does not say how much room" in "\n".join(r["lines"])
+
+
+def test_little_room_left_needs_attention(s):
+    s.put("one")
+    s.run("copy")
+    (s.tmp / "space").write_text("free=5000000\nused=7\n")
+    s.env["BACKUP_MIN_FREE_MB"] = "10"
+    r = s.status([("cam", "system", 2)])
+    assert not r["ok"] and "second copy: only 5.0 MB free" in r["message"]

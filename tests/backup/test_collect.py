@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -280,3 +281,17 @@ def test_a_switch_that_moves_the_cursor_around():
     prompt = "\x1b[1;24r\x1b[24;1H\x1b[24;1H\x1b[2K\x1b[24;1H\x1b[?25h\x1b[24;1H\x1b[24;1Hswitch# \x1b[24;1H\x1b[24;9H\x1b[24;1H\x1b[?25h\x1b[24;9H"
     assert c.shown(greeting) == "Press any key to continue"
     assert c.shown(prompt) == "switch# " and c.shown(prompt + "show version") == "switch# show version"
+
+
+def test_the_disk_of_the_machine_is_not_filled(tmp_path, src):
+    free = shutil.disk_usage(tmp_path).free >> 20
+    assert "not enough room on the machine" in collect(tmp_path, paths=[str(src)], min_free_mb=free + 10_000)["error"]
+    with open(tmp_path / "huge", "wb") as f:       # a hole: takes no room itself
+        f.truncate(shutil.disk_usage(tmp_path).free)
+    answer = collect(tmp_path, paths=[str(tmp_path / "huge")], min_free_mb=1)
+    assert "not enough room on the machine" in answer["error"] and os.listdir(tmp_path / "work") == []
+    assert collect(tmp_path, paths=[str(src)], min_free_mb=1)["ok"]
+
+
+def test_a_missing_community_is_named(tmp_path):
+    assert "community is not set" in collect(tmp_path, snmp={"host": "192.0.2.1", "community": "", "roots": ["1.3.6.1.2.1.1"]})["error"]

@@ -3,7 +3,8 @@
   vars:
     backup_spec: >-
       {{ backup_item.value | combine({'name': backup_item.key, 'workdir': backup_workdir, 'owner': ansible_user | default(''), 'never': backup_never,
-         'timeout': backup_item.value.timeout | default(backup_timeout), 'lock_file': backup_lock_file, 'lock_seconds': backup_lock_seconds}) }}
+         'timeout': backup_item.value.timeout | default(backup_timeout), 'min_free_mb': backup_item.value.min_free_mb | default(backup_min_free_mb),
+         'lock_file': backup_lock_file, 'lock_seconds': backup_lock_seconds}) }}
     backup_here: "{{ backup_staging }}/{{ inventory_hostname }}.{{ backup_item.key }}.tar"
     backup_answer: "{{ (backup_collected.stdout | default('', true) or '{}') | from_json }}"
   block:
@@ -24,6 +25,14 @@
           {{ backup_answer.error | default('the machine stopped answering in the middle: '
              ~ (backup_collected.msg | default(backup_collected.module_stderr | default('no reason given', true), true))) }}
         quiet: true
+
+    - name: Room for {{ backup_item.key }}
+      ansible.builtin.command: {argv: ["{{ ansible_playbook_python }}", "{{ backup_program }}", room, "{{ backup_answer.bytes }}"]}
+      environment: "{{ backup_env }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
 
     - name: Fetch {{ backup_item.key }}
       ansible.builtin.fetch:
@@ -59,7 +68,11 @@
         backup_results: "{{ backup_results | default([]) + [{'machine': backup_name, 'item': backup_item.key, 'state': 'failed', 'why': backup_why}] }}"
       vars:
         backup_said: "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg | default('unknown', true) }}"
-        backup_why: "{{ backup_answer.error | default(backup_said, true) | string | trim | truncate(300, true, '...') }}"
+        # Without it sudo refuses, and Ansible only says that it got no answer
+        backup_no_sudo: "{{ backup_answer.ok is not defined and ansible_become_password is defined and not ansible_become_password }}"
+        backup_why: >-
+          {{ 'its sudo password is not set' if backup_no_sudo else
+             backup_answer.error | default(backup_said, true) | string | trim | truncate(300, true, '...') }}
   always:
     - name: Remove the copy on the machine
       ansible.builtin.file:

@@ -1,6 +1,8 @@
 ---
 backup_env:
   BACKUP_STORE: "{{ backup_store }}"
+  BACKUP_STAGING: "{{ backup_staging }}"
+  BACKUP_MIN_FREE_MB: "{{ backup_store_min_free_mb }}"
   RESTIC_PASSWORD: "{{ backup_password }}"
   RESTIC_CACHE_DIR: "{{ backup_staging }}/cache"
   BACKUP_KEEP: "{{ backup_keep }}"
