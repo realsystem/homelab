@@ -264,18 +264,22 @@ class Line:
 
 
 def shown(line):
-    """What a terminal shows of this line: a return goes back to its start, what follows overwrites, a backspace steps back."""
-    line = re.sub(r"\x1b\[2?K|\x1b\[\d*;?\d*H", "\r\x01", line)  # clears the line, or goes elsewhere on the screen
-    line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[A-Z]|[\x00\x07]", "", line)
-    cells, at = [], 0
-    for c in line:
-        if c == "\r":
-            at = 0
+    """What a terminal shows of this line: a return goes back to its start, what follows overwrites, a backspace steps back.
+    A jump of the cursor counts only when something is written there: switches also jump around after the prompt."""
+    cells, at, jump = [], 0, None
+    for m in re.finditer(r"\x1b\[(?:\d*);?(\d*)H|(\x1b\[2?K)|\x1b\[[0-9;?]*[A-Za-z]|\x1b[A-Z]|[\x00\x07]|(.)", line, re.S):
+        column, clear, c = m.groups()
+        if column is not None:
+            jump = max(int(column or 1), 1) - 1
+        elif clear:
+            cells, at = [], 0
+        elif c == "\r":
+            at, jump = 0, None
         elif c == "\x08":
             at = max(0, at - 1)
-        elif c == "\x01":
-            cells = []
-        else:
+        elif c:
+            if jump is not None:
+                cells, at, jump = (cells + [" "] * (jump - len(cells)) if jump else []), jump, None
             cells[at:at + 1] = [c]
             at += 1
     return "".join(cells)
