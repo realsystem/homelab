@@ -271,3 +271,12 @@ def test_leftovers_of_a_run_that_was_cut_off_go_away(tmp_path, src):
     a = collect(tmp_path, paths=[str(src)], timeout="600")
     assert a["ok"], a
     assert {p.name for p in work.iterdir()} == {"item-in-use.tar", Path(a["file"]).name}
+
+
+def test_a_switch_that_moves_the_cursor_around():
+    """What an HP 2920 really sends: it goes on moving the cursor after the greeting and after the prompt."""
+    import collect as c
+    greeting = "\x1b[1;19r\x1b[1;1H\x1b[1;24r\x1b[19;1H\x1b[24;1HPress any key to continue\x1b[19;1H\x1b[?25h\x1b[24;27H"
+    prompt = "\x1b[1;24r\x1b[24;1H\x1b[24;1H\x1b[2K\x1b[24;1H\x1b[?25h\x1b[24;1H\x1b[24;1Hswitch# \x1b[24;1H\x1b[24;9H\x1b[24;1H\x1b[?25h\x1b[24;9H"
+    assert c.shown(greeting) == "Press any key to continue"
+    assert c.shown(prompt) == "switch# " and c.shown(prompt + "show version") == "switch# show version"
