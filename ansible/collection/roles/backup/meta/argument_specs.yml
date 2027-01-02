@@ -38,6 +38,8 @@ argument_specs:
           - >-
             An item whose newest backup is older is reported as too old. Can be set for each item.
       backup_timeout: {type: int, default: 600, description: [Seconds for one item.]}
+      backup_min_free_mb: {type: int, default: 256, description: [Stays free on the machine while it collects. An item can set its own (min_free_mb).]}
+      backup_store_min_free_mb: {type: int, default: 2048, description: [Stays free next to the store and next to the second copy.]}
       backup_lock_file:
         type: str
         default: ""

@@ -17,12 +17,28 @@
 - name: Key folder, which the account itself cannot change
   ansible.builtin.file: {path: "/var/lib/{{ backup_target_user }}/.ssh", state: directory, owner: root, group: "{{ backup_target_user }}", mode: "0750"}
 
+- name: What the other side gets, whatever it asks for
+  ansible.builtin.copy:
+    dest: /usr/local/bin/backup-store-serve
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (role backup). "space": how much room there is. Anything else: the store, to add to
+      if [ "${SSH_ORIGINAL_COMMAND:-}" = space ]; then
+        echo "free=$(df -B1 --output=avail {{ backup_target_dir }} | tail -n 1 | tr -d ' ')"
+        echo "used=$(du -sb {{ backup_target_dir }} | cut -f 1)"
+        exit
+      fi
+      exec rclone serve restic --stdio --append-only --config /dev/null {{ backup_target_dir }}
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: What the keys may do
   ansible.builtin.copy:
     dest: "/var/lib/{{ backup_target_user }}/.ssh/authorized_keys"
     content: |
       {% for key in backup_target_keys %}
-      restrict,command="rclone serve restic --stdio --append-only --config /dev/null {{ backup_target_dir }}" {{ key }}
+      restrict,command="/usr/local/bin/backup-store-serve" {{ key }}
       {% endfor %}
     owner: root
     group: "{{ backup_target_user }}"

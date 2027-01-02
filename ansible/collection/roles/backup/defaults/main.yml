@@ -24,4 +24,5 @@ backup_wake: false
 backup_target_user: backup-store
 backup_target_dir: /srv/backup-store
 backup_target_keys: []
-backup_target_min_free_mb: 2048
+backup_min_free_mb: 256
+backup_store_min_free_mb: 2048

@@ -21,6 +21,8 @@ clear, and nobody noticed when one was missing.
   cannot delete the history with that key.
 - **The store decides what is saved**, not the run. Age is measured on the newest snapshot, so a backup that silently stopped is noticed. Off is an excuse
   only for machines that may be off, and only as long as their last backup is young enough.
+- **Room is checked before anything is written**: on the machine, where files arrive, next to the store and next to the second copy. The machine with the second
+  copy answers one more question, `space`; its key still can do nothing else. Each snapshot carries its size, so the report shows growth without another database.
 - **Restoring writes into a folder**, never onto a machine. What goes where is a decision for a person, or for the deploy.
 - Nothing is ever forced: no machine is cut off, no console in use is touched, and a switch receives only commands that show something.
 

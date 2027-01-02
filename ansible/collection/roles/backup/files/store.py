@@ -2,6 +2,7 @@
 """The encrypted store on the controller. A thin layer over restic: one snapshot per item, host = machine, tag = item.
 
   store.py ready                       make the store if the folder is empty; stop if the password does not open it
+  store.py room BYTES                  stop if a file of this size does not fit here
   store.py put MACHINE ITEM FILE SHA   take in a collected tar file
   store.py copy                        bring the second copy up to date, then compare the two
   store.py prune                       apply the retention to the first store
@@ -11,13 +12,16 @@
                                        BACKUP_FROM=copy
 
 Environment: BACKUP_STORE (folder), RESTIC_PASSWORD, BACKUP_COPY (JSON list: the SSH command of the second copy; empty = none),
-BACKUP_KEEP (options of `restic forget`).
+BACKUP_KEEP (options of `restic forget`), BACKUP_STAGING (folder, where files arrive), BACKUP_MIN_FREE_MB (stays free next to each copy),
+BACKUP_HOST_FREE (bytes; what is really free if the store is on a virtual disk).
 """
 import datetime
 import hashlib
 import json
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -26,6 +30,7 @@ STORE = os.environ.get("BACKUP_STORE", "/store")
 COPY = json.loads(os.environ.get("BACKUP_COPY") or "[]")
 KEEP = shlex.split(os.environ.get("BACKUP_KEEP", "--keep-within 2d --keep-daily 14 --keep-weekly 8 --keep-monthly 12"))
 WAIT = ["--retry-lock", "5m"]
+MIN_FREE = int(os.environ.get("BACKUP_MIN_FREE_MB") or 0) << 20
 
 
 def first():
@@ -46,6 +51,51 @@ def restic(repo, *args, check=True, **more):
     if check and r.returncode:
         raise SystemExit(f"restic {args[0]}: {(r.stderr or r.stdout).strip()[-600:]}")
     return r
+
+
+def human(n):
+    for unit in ("B", "kB", "MB", "GB"):
+        if abs(n) < 999.5:
+            break
+        n, unit = n / 1000, "TB"
+    return f"{n:.0f} {unit}" if unit in ("B", "kB") or abs(n) >= 99.5 else f"{n:.1f} {unit}"
+
+
+def free_here():
+    free = shutil.disk_usage(STORE).free
+    return min(free, int(os.environ.get("BACKUP_HOST_FREE") or free))
+
+
+def space_here():
+    used = sum(os.lstat(os.path.join(folder, f)).st_size for folder, _, files in os.walk(STORE) for f in files)
+    return {"free": free_here(), "used": used}
+
+
+def space_there():
+    """The other machine says it itself (tasks/target.yml). One that was prepared before it could gives no answer: unknown, not wrong."""
+    try:
+        r = subprocess.run([*COPY, "space"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        return None
+    said = dict(re.findall(r"^(free|used)=(\d+)$", r.stdout, re.M))
+    return {k: int(v) for k, v in said.items()} if len(said) == 2 else None
+
+
+def fits(what, free, need):
+    if free - need < MIN_FREE:
+        raise SystemExit(f"not enough room {what}: {human(free)} free, this needs up to {human(need)}, and {human(MIN_FREE)} must stay free")
+
+
+def room(size):
+    size = int(size)
+    fits("for the store on this computer", free_here(), size)
+    staging = shutil.disk_usage(os.environ.get("BACKUP_STAGING") or STORE).free
+    if staging < size * 1.05:
+        raise SystemExit(f"not enough room where files arrive (in memory): {human(staging)} free, this needs {human(size)}")
+
+
+def added(snaps):
+    return sum((s.get("summary") or {}).get("data_added_packed", 0) for s in snaps)
 
 
 def snapshots(repo, *args):
@@ -79,6 +129,7 @@ def put(machine, item, path, sha):
             digest.update(block)
     if digest.hexdigest() != sha:
         raise SystemExit("the file was damaged on the way")
+    fits("for the store on this computer", free_here(), os.path.getsize(path))
     with tarfile.open(path) as tar:  # readable to the end
         files = sum(1 for _ in tar)
     with open(path, "rb") as f:
@@ -113,12 +164,16 @@ def copy():
         r2 = restic(second(), "init", "--copy-chunker-params", *source, check=False, env=env)
         if r2.returncode:
             raise SystemExit(f"the second copy cannot be used: {r.stderr.strip()[-300:]} {r2.stderr.strip()[-300:]}")
+    known = {(s["hostname"], s["time"], s["tree"]) for s in snapshots(second())}
+    if space := space_there():
+        fits("for the second copy", space["free"], added(s for s in snapshots(first()) if (s["hostname"], s["time"], s["tree"]) not in known))
     restic(second(), "copy", *source, *WAIT, env=env)
     here, there = newest(first()), newest(second())
     # Another computer saves into the same second copy. Its newest backups are fetched, or this one would call them too old
-    newer = [s["id"] for k, s in there.items() if k not in here or moment(s["time"]) > moment(here[k]["time"])]
+    newer = [s for k, s in there.items() if k not in here or moment(s["time"]) > moment(here[k]["time"])]
     if newer:
-        restic(first(), "copy", "--from-repo", *from_second(), *newer, *WAIT, env=env)
+        fits("for the store on this computer", free_here(), sum((s.get("summary") or {}).get("total_bytes_processed", 0) for s in newer))
+        restic(first(), "copy", "--from-repo", *from_second(), *[s["id"] for s in newer], *WAIT, env=env)
         here = newest(first())
     missing = [f"{h}/{t}" for (h, t), s in here.items() if (h, t) not in there or there[h, t]["tree"] != s["tree"]]
     if missing:
@@ -128,6 +183,15 @@ def copy():
 
 def moment(text):
     return datetime.datetime.fromisoformat(text)
+
+
+def sizes():
+    """Of each item: how large the newest backup is, and the one before it. Every snapshot carries its size, so the store is the history."""
+    out = {}
+    for s in sorted(snapshots(first()), key=lambda s: moment(s["time"])):
+        for tag in s.get("tags") or []:
+            out.setdefault((s["hostname"], tag), []).append((s.get("summary") or {}).get("total_bytes_processed"))
+    return {k: (v[-1], v[-2] if len(v) > 1 else None) for k, v in out.items()}
 
 
 def status():
@@ -141,6 +205,7 @@ def status():
             there = newest(second())
         except SystemExit as e:
             trouble = str(e)
+    size = sizes()
     rows, listed = [], set()
     for m in asked["machines"]:
         results = {r["item"]: r for r in m.get("results") or []}
@@ -154,6 +219,7 @@ def status():
             run = results.get(item) or ({"state": "failed", "why": "no result: the machine went away during the backup"} if asked.get("ran") else {})
             limit = float(settings.get("max_age_days") or m.get("max_age_days") or 2)
             rows.append(judge((m["machine"], item), have.get((m["machine"], item)), there, run, limit, now))
+            rows[-1]["bytes"], rows[-1]["bytes_before"] = size.get((m["machine"], item), (None, None))
     unknown = sorted(set(only) - {i for _, i in listed})
     bad = [r for r in rows if r["state"] in ("failed", "never saved", "too old")]
     behind = [r for r in rows if r["second_copy"] is False and r["snapshot"]]
@@ -161,16 +227,26 @@ def status():
     for r in rows:
         age = "-" if r["age_days"] is None else f"{r['age_days']:.1f} d"
         copies = "" if not r["snapshot"] else "1 copy" if r["second_copy"] is None else "2 copies" if r["second_copy"] else "NOT in the second copy"
-        lines.append(f"{r['state']:<11} {r['machine'] + '/' + r['item']:<32} {age:>7}  {copies}".rstrip())
+        now_, before = r["bytes"], r["bytes_before"]
+        big = human(now_) if now_ is not None else "-"
+        change = "" if None in (now_, before) or now_ == before else ("+" if now_ > before else "-") + human(abs(now_ - before))
+        lines.append(f"{r['state']:<11} {r['machine'] + '/' + r['item']:<32} {age:>7} {big:>8} {change:>9}  {copies}".rstrip())
         lines += [f"  because: {' '.join(r['why'].split())}"] if r["why"] else []
+        if None not in (now_, before) and now_ * 2 < before:   # what it needs is there, or it would not have been stored
+            lines.append(f"  look at it: less than half of the backup before ({human(before)}). Is something missing?")
     troubles = ([f"second copy: {trouble}"] if trouble else []) + ([f"retention: {asked['prune_error'].strip()}"] if asked.get("prune_error") else [])
     troubles += [f"no such item: {', '.join(unknown)}"] if unknown else []
     troubles += ["nothing is listed to be saved"] if not rows else []
+    space = {"this computer": space_here(), **({"second copy": space_there()} if COPY and not trouble else {})}
+    for name, s in space.items():
+        lines.append(f"{name}: {human(s['used'])} used, {human(s['free'])} free" if s else f"{name}: does not say how much room it has")
+        if s and s["free"] < MIN_FREE:
+            troubles.append(f"{name}: only {human(s['free'])} free, {human(MIN_FREE)} must stay free")
     gone = sorted(f"{h}/{i}" for h, i in have if (h, i) not in listed) if asked.get("everything") else []
     lines += troubles + ([f"in the store, but not listed here: {', '.join(gone)}"] if gone else [])
     message = [f"{r['machine']}/{r['item']}: {r['state']}{', ' + r['why'] if r['why'] else ''}"[:200] for r in bad]
     message += [f"{len(behind)} newest backups are not in the second copy"] if behind and not trouble else []
-    print(json.dumps({"ok": not (bad or behind or troubles), "rows": rows, "lines": lines, "message": "\n".join(message + troubles)[:1500], "gone": gone,
+    print(json.dumps({"ok": not (bad or behind or troubles), "rows": rows, "lines": lines, "space": space, "message": "\n".join(message + troubles)[:1500], "gone": gone,
                       "title": f"Backup: {len(bad)} of {len(rows)} need attention" if bad else "Backup: needs attention", "time": now.isoformat(timespec="seconds")}))
 
 
@@ -252,7 +328,7 @@ def get(machine, item, folder, snapshot="latest"):
 
 
 if __name__ == "__main__":
-    commands = {f.__name__: f for f in (ready, put, copy, prune, status, check, get)}
+    commands = {f.__name__: f for f in (ready, room, put, copy, prune, status, check, get)}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         raise SystemExit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])
